@@ -1,9 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Client-rendered app (auth session lives in the browser), so no Cache Components / PPR.
   turbopack: {
     rules: {
       "*.css": {

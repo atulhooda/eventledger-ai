@@ -85,6 +85,7 @@ Every business table has `org_id` with an index. Every service lookup is scoped 
 - [x] Frontend: all Phase 1 screens wired to the API; data persists
 - [x] Tests: accounting invariants, API flows, org isolation, RBAC
 - [x] Lint, type check, tests, production build all pass
+- [x] Verified in a headless browser (2026-12-04): every Phase 1 screen renders with no console errors, and an expense entered through the UI posts a balanced journal entry. The sidebar has no Invoices, Resources or AI items yet; those arrive with Phases 2 and 3.
 
 Acceptance (Phase 1):
 1. A non-technical user can create an event and assign a budget in under three interactions from the event screen.
@@ -114,7 +115,7 @@ Acceptance (Phase 1):
 - [ ] Reminders and notification centre
 - [ ] Bank statement import (CSV/XLSX), column mapping, matching, reconciliation
 - [ ] Advanced accounting views (ledger drill-down, journal, day book), period locking
-- [ ] Calendar and task management
+- [ ] Calendar and task management (month calendar and per-event checklist done in Phase 1; reminders and a cross-event task board remain)
 
 ### Phase 4 — Advanced
 - [ ] Continuous voice mode (VAD, barge-in, echo protection, stale-response cancellation)

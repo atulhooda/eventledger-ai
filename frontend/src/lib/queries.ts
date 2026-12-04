@@ -30,7 +30,7 @@ export function useInvalidateFinancials() {
   const qc = useQueryClient();
   return () =>
     Promise.all(
-      ["transactions", "dashboard", "events", "event", "clients", "client", "vendors", "vendor", "reports", "accounts", "statement", "bills"].map(
+      ["transactions", "dashboard", "events", "event", "clients", "client", "vendors", "vendor", "reports", "accounts", "categories", "statement", "bills"].map(
         (k) => qc.invalidateQueries({ queryKey: [k] }),
       ),
     );

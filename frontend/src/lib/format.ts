@@ -1,3 +1,5 @@
+import { clsx } from "clsx";
+import { twMerge } from "tailwind-merge";
 /** Money is integer paise everywhere. These helpers only format/parse for humans. */
 
 const inr0 = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
@@ -121,6 +123,7 @@ export function titleCase(s: string): string {
   return s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+/** Join class names; later Tailwind utilities override earlier conflicting ones. */
 export function cn(...parts: (string | false | null | undefined)[]): string {
-  return parts.filter(Boolean).join(" ");
+  return twMerge(clsx(parts));
 }
