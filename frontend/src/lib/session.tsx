@@ -16,7 +16,9 @@ import { api, setSession, setUnauthorizedHandler } from "./api";
 import type { Lang, Me, Org, Role } from "./types";
 import { translate, type Key } from "@/i18n/dict";
 
-export const AUTH_MODE = (process.env.NEXT_PUBLIC_AUTH_MODE || "dev") as "dev" | "supabase";
+export const AUTH_MODE = (process.env.NEXT_PUBLIC_AUTH_MODE || "dev") as "dev" | "supabase" | "password";
+/** Modes where our own token lives in localStorage (Supabase keeps its own session). */
+const LOCAL_TOKEN = AUTH_MODE !== "supabase";
 const STORE = "engageo.session.v1";
 const PREFS = "engageo.prefs.v1";
 
@@ -45,6 +47,7 @@ interface SessionCtx {
   prefs: Prefs;
   setPrefs: (p: Partial<Prefs>) => void;
   signInDev: (userId: string) => void;
+  signInPassword: (username: string, password: string) => Promise<void>;
   selectOrg: (orgId: string) => void;
   logout: () => Promise<void>;
   t: (key: Key) => string;
@@ -70,10 +73,10 @@ function SessionInner({ children }: { children: ReactNode }) {
   // browser storage is gated behind `ready`, so server and client markup always match.
   const hydrated = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const [stored] = useState(() => load<{ token: string | null; orgId: string | null }>(STORE, { token: null, orgId: null }));
-  const [token, setToken] = useState<string | null>(AUTH_MODE === "dev" ? stored.token : null);
+  const [token, setToken] = useState<string | null>(LOCAL_TOKEN ? stored.token : null);
   const [chosenOrg, setChosenOrg] = useState<string | null>(stored.orgId);
   const [prefs, setPrefsState] = useState<Prefs>(() => load<Prefs>(PREFS, DEFAULT_PREFS));
-  const [sbChecked, setSbChecked] = useState(AUTH_MODE === "dev");
+  const [sbChecked, setSbChecked] = useState(LOCAL_TOKEN);
 
   useEffect(() => {
     if (AUTH_MODE !== "supabase") return;
@@ -101,7 +104,7 @@ function SessionInner({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!hydrated) return;
-    localStorage.setItem(STORE, JSON.stringify({ token: AUTH_MODE === "dev" ? token : null, orgId }));
+    localStorage.setItem(STORE, JSON.stringify({ token: LOCAL_TOKEN ? token : null, orgId }));
   }, [hydrated, token, orgId]);
 
   useEffect(() => {
@@ -140,6 +143,10 @@ function SessionInner({ children }: { children: ReactNode }) {
           return next;
         }),
       signInDev: (userId) => setToken(`dev:${userId}`),
+      signInPassword: async (username, password) => {
+        const res = await api.login(username, password);
+        setToken(res.access_token);
+      },
       selectOrg: (id) => {
         setChosenOrg(id);
         qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });

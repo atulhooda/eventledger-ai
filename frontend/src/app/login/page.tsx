@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ApiError } from "@/lib/api";
 import { AUTH_MODE, getSupabase, useSession } from "@/lib/session";
 import { Button, Field, Input, Label, Segmented } from "@/components/ui";
 import { Logo } from "@/components/shell/Logo";
@@ -11,12 +12,13 @@ const DEMO_USERS = [
 ] as const;
 
 export default function LoginPage() {
-  const { ready, token, signInDev, t } = useSession();
+  const { ready, token, signInDev, signInPassword, t } = useSession();
   const router = useRouter();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [customId, setCustomId] = useState("");
+  const [loginId, setLoginId] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "neg" | "pos"; text: string } | null>(null);
 
@@ -37,6 +39,27 @@ export default function LoginPage() {
       if (mode === "signup" && !res.data.session) setMsg({ tone: "pos", text: t("login.checkEmail") });
     } catch (e) {
       setMsg({ tone: "neg", text: e instanceof Error ? e.message : t("login.failed") });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function passwordAuth() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await signInPassword(loginId.trim(), password);
+    } catch (e) {
+      const text =
+        e instanceof ApiError && e.status === 401
+          ? t("login.wrong")
+          : e instanceof ApiError && e.status === 429
+            ? t("login.tooMany")
+            : e instanceof Error
+              ? e.message
+              : t("login.failed");
+      setMsg({ tone: "neg", text });
+      setPassword("");
     } finally {
       setBusy(false);
     }
@@ -84,7 +107,39 @@ export default function LoginPage() {
             {t("login.welcome")}<span className="text-brand">.</span>
           </h2>
 
-          {AUTH_MODE === "dev" ? (
+          {AUTH_MODE === "password" ? (
+            <form
+              className="mt-8 space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void passwordAuth();
+              }}
+            >
+              <Field label={t("login.userId")}>
+                <Input
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  required
+                  autoFocus
+                  value={loginId}
+                  onChange={(e) => setLoginId(e.target.value)}
+                />
+              </Field>
+              <Field label={t("login.password")}>
+                <Input
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </Field>
+              <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!loginId.trim() || !password}>
+                {t("login.signIn")}
+              </Button>
+            </form>
+          ) : AUTH_MODE === "dev" ? (
             <div className="mt-8 space-y-4">
               <div className="rounded-2xl border border-warn/40 bg-warn-soft px-4 py-3 text-[14px] text-warn">
                 <b>{t("login.devTitle")}</b> {t("login.devBody")}

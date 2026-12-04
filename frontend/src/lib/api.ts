@@ -187,6 +187,8 @@ export function newIdempotencyKey(): string {
 
 export const api = {
   me: () => get<Me>("/me"),
+  login: (username: string, password: string) =>
+    request<{ access_token: string; expires_at: string }>("POST", "/auth/login", { body: { username, password } }),
   patchMe: (b: Partial<Pick<Me, "full_name" | "preferred_language">>) => patch<Me>("/me", b),
   createOrg: (b: Partial<Org> & { name: string }) => post<Org>("/orgs", b),
   org: () => get<Org>("/org"),

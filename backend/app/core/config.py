@@ -1,3 +1,4 @@
+import uuid
 from functools import lru_cache
 from typing import Literal
 
@@ -14,7 +15,14 @@ class Settings(BaseSettings):
     test_database_url: str = "postgresql+psycopg://localhost:5433/eventledger_test"
     cors_origins: str = "http://localhost:3000"
 
-    auth_mode: Literal["dev", "supabase"] = "dev"
+    auth_mode: Literal["dev", "supabase", "password"] = "dev"
+    # AUTH_MODE=password: one ID/password from the environment signs in as LOGIN_USER_ID.
+    # Sessions are HS256 tokens signed with AUTH_SECRET (32+ random characters).
+    login_username: str = ""
+    login_password: str = ""
+    login_user_id: str = ""
+    auth_secret: str = ""
+    auth_session_hours: int = 168
     supabase_url: str = ""
     supabase_anon_key: str = ""
     supabase_service_role_key: str = ""
@@ -74,6 +82,21 @@ class Settings(BaseSettings):
     def _no_dev_auth_in_prod(self) -> "Settings":
         if self.environment == "production" and self.auth_mode == "dev":
             raise ValueError("AUTH_MODE=dev is a development mock and is refused in production")
+        if self.auth_mode == "password":
+            missing = [
+                n
+                for n in ("login_username", "login_password", "login_user_id", "auth_secret")
+                if not getattr(self, n).strip()
+            ]
+            if missing:
+                names = ", ".join(m.upper() for m in missing)
+                raise ValueError(f"AUTH_MODE=password needs {names}")
+            if len(self.auth_secret) < 32:
+                raise ValueError("AUTH_SECRET must be at least 32 characters")
+            try:
+                uuid.UUID(self.login_user_id)
+            except ValueError as e:
+                raise ValueError("LOGIN_USER_ID must be a user UUID") from e
         if self.environment == "production" and self.storage_backend == "local":
             raise ValueError(
                 "STORAGE_BACKEND=local is a development store; use supabase in production"

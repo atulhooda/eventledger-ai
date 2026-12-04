@@ -2,6 +2,7 @@
 
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import lru_cache
 from typing import Annotated, Any
@@ -82,6 +83,44 @@ def _verify_supabase_token(token: str) -> dict[str, Any]:
         raise Unauthorized("Invalid or expired session") from e
 
 
+SESSION_ISSUER = "engageo"
+SESSION_AUDIENCE = "engageo-app"
+
+
+def issue_session_token(user_id: uuid.UUID) -> tuple[str, datetime]:
+    """Signed session for AUTH_MODE=password."""
+    s = get_settings()
+    expires = datetime.now(UTC) + timedelta(hours=s.auth_session_hours)
+    claims = {
+        "sub": str(user_id),
+        "iss": SESSION_ISSUER,
+        "aud": SESSION_AUDIENCE,
+        "iat": datetime.now(UTC),
+        "exp": expires,
+    }
+    return jwt.encode(claims, s.auth_secret, algorithm="HS256"), expires
+
+
+def _password_session_user(db: Session, token: str) -> User:
+    s = get_settings()
+    try:
+        claims = jwt.decode(
+            token,
+            s.auth_secret,
+            algorithms=["HS256"],
+            audience=SESSION_AUDIENCE,
+            issuer=SESSION_ISSUER,
+            options={"require": ["sub", "exp"]},
+        )
+        uid = uuid.UUID(claims["sub"])
+    except (jwt.PyJWTError, ValueError) as e:
+        raise Unauthorized("Invalid or expired session") from e
+    user = db.get(User, uid)
+    if not user:
+        raise Unauthorized("Invalid or expired session")
+    return user
+
+
 def get_current_user(
     authorization: Annotated[str | None, Header()] = None,
     db: Session = Depends(get_db),
@@ -104,6 +143,9 @@ def get_current_user(
         if not user:
             raise Unauthorized("Unknown dev user")
         return user
+
+    if s.auth_mode == "password":
+        return _password_session_user(db, token)
 
     claims = _verify_supabase_token(token)
     uid = uuid.UUID(claims["sub"])
