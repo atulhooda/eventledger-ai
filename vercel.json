@@ -1,20 +1,14 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
-    "backend": {
-      "root": "backend",
-      "framework": "fastapi",
-      "entrypoint": "app.main:app",
-      "functions": { "app/main.py": { "maxDuration": 120 } }
-    },
     "frontend": {
       "root": "frontend",
       "framework": "nextjs"
     }
   },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": { "service": "backend" } },
-    { "source": "/health", "destination": { "service": "backend" } },
+    { "source": "/api/(.*)", "destination": "https://eventledger-ai-production.up.railway.app/api/$1" },
+    { "source": "/health", "destination": "https://eventledger-ai-production.up.railway.app/health" },
     { "source": "/(.*)", "destination": { "service": "frontend" } }
   ]
 }
