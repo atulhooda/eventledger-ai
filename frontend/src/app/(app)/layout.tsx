@@ -5,6 +5,8 @@ import { useEffect, type ReactNode } from "react";
 import { useSession } from "@/lib/session";
 import { AppShell } from "@/components/shell/AppShell";
 import { EntryProvider } from "@/components/forms/EntryProvider";
+import { AssistantProvider } from "@/components/assistant/AssistantProvider";
+import { FloatingAssistant } from "@/components/assistant/FloatingAssistant";
 import { LogoMark } from "@/components/shell/Logo";
 
 export default function AppLayout({ children }: { children: ReactNode }) {
@@ -26,7 +28,10 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   }
   return (
     <EntryProvider>
-      <AppShell>{children}</AppShell>
+      <AssistantProvider key={orgId}>
+        <AppShell>{children}</AppShell>
+        <FloatingAssistant />
+      </AssistantProvider>
     </EntryProvider>
   );
 }

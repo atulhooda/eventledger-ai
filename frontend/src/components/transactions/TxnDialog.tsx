@@ -4,35 +4,14 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api, ApiError, newIdempotencyKey } from "@/lib/api";
-import { cn, formatDate, formatINR, todayISO, titleCase } from "@/lib/format";
+import { fmt } from "@/i18n/dict";
+import { cn, formatDate, formatINR, todayISO } from "@/lib/format";
 import { useInvalidateFinancials, useLookups } from "@/lib/queries";
 import { useSession } from "@/lib/session";
 import { PAYMENT_METHODS, type PaymentMethod, type Txn, type TxnInput, type TxnKind } from "@/lib/types";
 import { Badge, Button, Dialog, Field, Input, MoneyInput, Pills, Segmented, Select, Textarea, useToast } from "@/components/ui";
 
 export type TxnPreset = Partial<Pick<TxnInput, "event_id" | "client_id" | "vendor_id" | "amount_paise" | "category_id">>;
-
-const KIND_TITLES: Record<TxnKind, string> = {
-  expense: "Add expense",
-  income: "Record income",
-  payment_in: "Payment received",
-  payment_out: "Pay a vendor",
-  transfer: "Move money between accounts",
-  refund_out: "Refund to a client",
-  refund_in: "Refund from a vendor",
-  advance_adjust_in: "Use a client's advance",
-  advance_adjust_out: "Use an advance given to a vendor",
-  opening_balance: "Opening balance",
-};
-
-const METHOD_LABEL: Record<PaymentMethod, string> = {
-  cash: "Cash",
-  upi: "UPI",
-  bank_transfer: "Bank",
-  cheque: "Cheque",
-  card: "Card",
-  other: "Other",
-};
 
 type Settle = "full" | "part" | "none";
 
@@ -122,7 +101,7 @@ export function TxnDialog({
   /** a draft to edit, or a confirmed entry to correct */
   editing?: Txn | null;
 }) {
-  const { advanced } = useSession();
+  const { advanced, t: tr } = useSession();
   const L = useLookups();
   const toast = useToast();
   const invalidate = useInvalidateFinancials();
@@ -183,7 +162,7 @@ export function TxnDialog({
   const cats = k === "income" ? L.incomeCategories : L.expenseCategories;
 
   function build(status: "draft" | "confirmed"): TxnInput | string {
-    if (!f.amount || f.amount <= 0) return "Enter the amount";
+    if (!f.amount || f.amount <= 0) return tr("txn.enterAmount");
     const body: TxnInput = {
       kind: k,
       status,
@@ -200,7 +179,7 @@ export function TxnDialog({
       body.invoice_number = f.invoice_number.trim() || null;
       body.due_date = f.due_date || null;
       body.upfront_paid_paise = f.settle === "full" ? f.amount : f.settle === "none" ? 0 : (f.paid ?? 0);
-      if (f.settle === "part" && (!f.paid || f.paid >= f.amount)) return "Enter how much was paid now (less than the total)";
+      if (f.settle === "part" && (!f.paid || f.paid >= f.amount)) return tr("txn.enterPaidNow");
     }
     if (usesClient) body.client_id = f.client_id || null;
     if (usesVendor) body.vendor_id = f.vendor_id || null;
@@ -208,9 +187,9 @@ export function TxnDialog({
       body.payment_method = k === "opening_balance" ? null : f.method;
       body.money_account_id = f.money_account_id || (k === "opening_balance" ? null : null);
     }
-    if (k === "opening_balance" && !f.money_account_id) return "Choose the cash or bank account";
+    if (k === "opening_balance" && !f.money_account_id) return tr("txn.chooseAccount");
     if (k === "transfer") {
-      if (!f.money_account_id || !f.to_money_account_id) return "Choose both accounts";
+      if (!f.money_account_id || !f.to_money_account_id) return tr("txn.chooseBoth");
       body.money_account_id = f.money_account_id;
       body.to_money_account_id = f.to_money_account_id;
     }
@@ -218,9 +197,9 @@ export function TxnDialog({
       body.allocations = Object.entries(alloc)
         .filter(([, v]) => v > 0)
         .map(([target_txn_id, amount_paise]) => ({ target_txn_id, amount_paise }));
-      if (allocTotal > f.amount) return "Bills ticked add up to more than the amount";
+      if (allocTotal > f.amount) return tr("txn.allocOver");
       if ((k === "advance_adjust_in" || k === "advance_adjust_out") && allocTotal !== f.amount)
-        return "Tick bills adding up to exactly this amount";
+        return tr("txn.allocExact");
     }
     return body;
   }
@@ -230,7 +209,7 @@ export function TxnDialog({
       const body = build(status);
       if (typeof body === "string") throw new ApiError(422, "client", body);
       if (correcting && editing) {
-        if (reason.trim().length < 2) throw new ApiError(422, "client", "Say briefly why you are correcting this");
+        if (reason.trim().length < 2) throw new ApiError(422, "client", tr("txn.reasonRequired"));
         return api.correctTransaction(editing.id, reason.trim(), { ...body, status: "confirmed" });
       }
       if (editing) {
@@ -243,36 +222,35 @@ export function TxnDialog({
     },
     onSuccess: async (t) => {
       await invalidate();
-      const what = KIND_TITLES[t.kind].replace(/^(Add|Record) /, "");
       toast(
         t.status === "draft"
-          ? `Saved as draft — ${formatINR(t.amount_paise)}`
-          : `${titleCase(what)} of ${formatINR(t.amount_paise)} saved`,
+          ? fmt(tr("txn.savedDraft"), { amt: formatINR(t.amount_paise) })
+          : fmt(tr("txn.saved"), { what: tr(`kind.${t.kind}`), amt: formatINR(t.amount_paise) }),
       );
-      if (t.possible_duplicates?.length) toast("Heads up: a similar entry already exists. Check Transactions.", "neutral");
+      if (t.possible_duplicates?.length) toast(tr("txn.dupWarning"), "neutral");
       onOpenChange(false);
     },
-    onError: (e) => setError(e instanceof Error ? e.message : "Could not save"),
+    onError: (e) => setError(e instanceof Error ? e.message : tr("common.couldNotSave")),
   });
 
   const kindOptions: { value: TxnKind; label: string }[] = [
-    { value: "expense", label: "Expense" },
-    { value: "income", label: "Income" },
-    { value: "payment_in", label: "Payment received" },
-    { value: "payment_out", label: "Pay vendor" },
-    { value: "transfer", label: "Transfer" },
+    { value: "expense", label: tr("kind.expense") },
+    { value: "income", label: tr("kind.income") },
+    { value: "payment_in", label: tr("kind.payment_in") },
+    { value: "payment_out", label: tr("action.makePayment") },
+    { value: "transfer", label: tr("kind.transfer") },
     ...(advanced
       ? ([
-          { value: "refund_out", label: "Refund to client" },
-          { value: "refund_in", label: "Refund from vendor" },
-          { value: "advance_adjust_in", label: "Use client advance" },
-          { value: "advance_adjust_out", label: "Use vendor advance" },
-          { value: "opening_balance", label: "Opening balance" },
+          { value: "refund_out", label: tr("kind.refund_out") },
+          { value: "refund_in", label: tr("kind.refund_in") },
+          { value: "advance_adjust_in", label: tr("txn.useClientAdvance") },
+          { value: "advance_adjust_out", label: tr("txn.useVendorAdvance") },
+          { value: "opening_balance", label: tr("kind.opening_balance") },
         ] as { value: TxnKind; label: string }[])
       : []),
   ];
 
-  const title = correcting ? "Correct this entry" : editing ? "Finish draft" : KIND_TITLES[k];
+  const title = correcting ? tr("txn.correctTitle") : editing ? tr("txn.finishDraft") : tr(`kindTitle.${k}`);
 
   return (
     <Dialog
@@ -281,11 +259,11 @@ export function TxnDialog({
       title={title}
       description={
         correcting
-          ? "The original stays in history, marked as corrected. A new entry replaces it."
+          ? tr("txn.correctDesc")
           : k === "payment_in"
-            ? "Money a client gave you. Anything not set against a bill is kept as their advance."
+            ? tr("txn.descPaymentIn")
             : k === "payment_out"
-              ? "Money you gave a vendor. Anything not set against a bill is kept as an advance."
+              ? tr("txn.descPaymentOut")
               : undefined
       }
       wide={isPayment}
@@ -293,11 +271,11 @@ export function TxnDialog({
         <>
           {!correcting && (
             <Button variant="secondary" loading={save.isPending && save.variables === "draft"} onClick={() => { setError(null); save.mutate("draft"); }}>
-              Save as draft
+              {tr("action.saveDraft")}
             </Button>
           )}
           <Button loading={save.isPending && save.variables === "confirmed"} onClick={() => { setError(null); save.mutate("confirmed"); }}>
-            {correcting ? "Save correction" : "Save"}
+            {correcting ? tr("txn.saveCorrection") : tr("action.save")}
           </Button>
         </>
       }
@@ -314,12 +292,12 @@ export function TxnDialog({
           />
         )}
 
-        <Field label="Amount" required>
+        <Field label={tr("common.amount")} required>
           <MoneyInput value={f.amount} onChange={(v) => set("amount", v)} autoFocus large />
         </Field>
 
         {isBill && (
-          <Field label="Category" required>
+          <Field label={tr("common.category")} required>
             <div className="flex flex-wrap gap-2">
               {cats.map((c) => (
                 <button
@@ -340,9 +318,9 @@ export function TxnDialog({
 
         {(usesClient || usesVendor) && (
           <Field
-            label={usesClient ? "Client" : "Vendor"}
+            label={usesClient ? tr("common.client") : tr("common.vendor")}
             required={isPayment || k.startsWith("refund") || (isBill && f.settle !== "full")}
-            hint={isBill && f.settle === "full" ? "Optional when paid in full" : undefined}
+            hint={isBill && f.settle === "full" ? tr("txn.optionalPaidFull") : undefined}
           >
             <Select
               value={usesClient ? f.client_id : f.vendor_id}
@@ -352,7 +330,7 @@ export function TxnDialog({
                 else set("vendor_id", e.target.value);
               }}
             >
-              <option value="">{usesClient ? "Choose client…" : "Choose vendor…"}</option>
+              <option value="">{usesClient ? tr("txn.chooseClient") : tr("txn.chooseVendor")}</option>
               {(usesClient ? L.clients : L.vendors).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -363,9 +341,9 @@ export function TxnDialog({
         )}
 
         {k !== "transfer" && k !== "opening_balance" && (
-          <Field label="Event" hint="Which event is this for? Leave empty for general business costs.">
+          <Field label={tr("common.event")} hint={tr("txn.eventHint")}>
             <Select value={f.event_id} onChange={(e) => set("event_id", e.target.value)}>
-              <option value="">No event (general)</option>
+              <option value="">{tr("txn.noEvent")}</option>
               {L.events
                 .filter((e) => e.status !== "cancelled")
                 .map((e) => (
@@ -379,22 +357,22 @@ export function TxnDialog({
         )}
 
         {isBill && (
-          <Field label={k === "expense" ? "Paid?" : "Received?"}>
+          <Field label={k === "expense" ? tr("txn.paidQ") : tr("txn.receivedQ")}>
             <Segmented
               value={f.settle}
               onChange={(v) => set("settle", v)}
               options={[
-                { value: "full", label: k === "expense" ? "Paid fully" : "Received fully" },
-                { value: "part", label: k === "expense" ? "Paid part" : "Received part" },
-                { value: "none", label: k === "expense" ? "Not paid yet" : "Not received yet" },
+                { value: "full", label: k === "expense" ? tr("txn.paidFully") : tr("txn.receivedFully") },
+                { value: "part", label: k === "expense" ? tr("txn.paidPart") : tr("txn.receivedPart") },
+                { value: "none", label: k === "expense" ? tr("txn.notPaid") : tr("txn.notReceived") },
               ]}
             />
             {f.settle === "part" && (
               <div className="mt-3">
-                <MoneyInput value={f.paid} onChange={(v) => set("paid", v)} placeholder={k === "expense" ? "Amount paid now" : "Amount received now"} />
+                <MoneyInput value={f.paid} onChange={(v) => set("paid", v)} placeholder={k === "expense" ? tr("txn.amountPaidNow") : tr("txn.amountReceivedNow")} />
                 {f.amount && f.paid != null && f.paid < f.amount && (
                   <div className="mt-1 text-[13px] text-muted num">
-                    {formatINR(f.amount - f.paid)} {k === "expense" ? "still to pay" : "still to receive"}
+                    {fmt(tr(k === "expense" ? "txn.stillToPay" : "txn.stillToReceive"), { amt: formatINR(f.amount - f.paid) })}
                   </div>
                 )}
               </div>
@@ -404,17 +382,17 @@ export function TxnDialog({
 
         {k === "transfer" && (
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="From" required>
+            <Field label={tr("txn.from")} required>
               <Select value={f.money_account_id} onChange={(e) => set("money_account_id", e.target.value)}>
-                <option value="">Choose…</option>
+                <option value="">{tr("common.choose")}</option>
                 {L.moneyAccounts.map((a) => (
                   <option key={a.id} value={a.id}>{a.name}</option>
                 ))}
               </Select>
             </Field>
-            <Field label="To" required>
+            <Field label={tr("txn.to")} required>
               <Select value={f.to_money_account_id} onChange={(e) => set("to_money_account_id", e.target.value)}>
-                <option value="">Choose…</option>
+                <option value="">{tr("common.choose")}</option>
                 {L.moneyAccounts.filter((a) => a.id !== f.money_account_id).map((a) => (
                   <option key={a.id} value={a.id}>{a.name}</option>
                 ))}
@@ -424,9 +402,9 @@ export function TxnDialog({
         )}
 
         {k === "opening_balance" && (
-          <Field label="Account" required>
+          <Field label={tr("txn.account")} required>
             <Select value={f.money_account_id} onChange={(e) => set("money_account_id", e.target.value)}>
-              <option value="">Choose…</option>
+              <option value="">{tr("common.choose")}</option>
               {L.moneyAccounts.map((a) => (
                 <option key={a.id} value={a.id}>{a.name}</option>
               ))}
@@ -435,7 +413,7 @@ export function TxnDialog({
         )}
 
         {movesMoney && k !== "opening_balance" && (
-          <Field label="How?">
+          <Field label={tr("txn.how")}>
             <div className="flex flex-wrap gap-2">
               {PAYMENT_METHODS.map((m) => (
                 <button
@@ -447,13 +425,13 @@ export function TxnDialog({
                     f.method === m ? "border-ink bg-ink text-card" : "border-line-strong bg-card hover:bg-card-soft",
                   )}
                 >
-                  {METHOD_LABEL[m]}
+                  {tr(`method.${m}`)}
                 </button>
               ))}
             </div>
             {accountsForMethod.length > 1 && (
               <Select className="mt-3" value={f.money_account_id} onChange={(e) => set("money_account_id", e.target.value)}>
-                <option value="">{f.method === "cash" ? "Cash in Hand" : "Main bank account"} (default)</option>
+                <option value="">{f.method === "cash" ? tr("txn.defaultCash") : tr("txn.defaultBank")}</option>
                 {accountsForMethod.map((a) => (
                   <option key={a.id} value={a.id}>{a.name}</option>
                 ))}
@@ -466,18 +444,18 @@ export function TxnDialog({
           <div className="rounded-2xl border border-line bg-card-soft p-4">
             <div className="mb-2 flex items-center justify-between">
               <div className="text-[14px] font-semibold">
-                {usesClient ? "Set against their unpaid bills" : "Set against unpaid vendor bills"}
+                {usesClient ? tr("txn.setAgainstClient") : tr("txn.setAgainstVendor")}
               </div>
               <div className="text-[13px] text-muted num">
-                {formatINR(allocTotal)} of {formatINR(f.amount ?? 0)}
+                {fmt(tr("txn.allocOf"), { a: formatINR(allocTotal), b: formatINR(f.amount ?? 0) })}
               </div>
             </div>
             {billsQ.isLoading ? (
-              <div className="text-[14px] text-muted">Loading bills…</div>
+              <div className="text-[14px] text-muted">{tr("txn.loadingBills")}</div>
             ) : bills.length === 0 ? (
               <div className="text-[14px] text-muted">
-                No unpaid bills.{" "}
-                {k.startsWith("payment") && "The full amount will be kept as an advance."}
+                {tr("txn.noBills")}{" "}
+                {k.startsWith("payment") && tr("txn.fullAdvance")}
               </div>
             ) : (
               <div className="divide-y divide-line">
@@ -502,7 +480,7 @@ export function TxnDialog({
                           {b.description || b.category_name} {b.event_name && <span className="text-muted">· {b.event_name}</span>}
                         </div>
                         <div className="text-[13px] text-muted">
-                          {formatDate(b.txn_date)} · due <span className="num">{formatINR(b.outstanding_paise)}</span>
+                          {formatDate(b.txn_date)} · {tr("txn.due")} <span className="num">{formatINR(b.outstanding_paise)}</span>
                         </div>
                       </div>
                       {checked && <span className="text-[14px] font-semibold num">{formatINR(alloc[b.id])}</span>}
@@ -513,59 +491,59 @@ export function TxnDialog({
             )}
             {k.startsWith("payment") && f.amount != null && f.amount - allocTotal > 0 && (
               <div className="mt-2 text-[13px] text-muted">
-                <Badge tone="brand">Advance</Badge> <span className="num">{formatINR(f.amount - allocTotal)}</span> will be kept as an advance —
-                not counted as {usesClient ? "income" : "expense"}.
+                <Badge tone="brand">{tr("txn.advance")}</Badge> <span className="num">{formatINR(f.amount - allocTotal)}</span>{" "}
+                {tr(usesClient ? "txn.keptClient" : "txn.keptVendor")}
               </div>
             )}
           </div>
         )}
 
-        <Field label="Date">
+        <Field label={tr("common.date")}>
           <Input type="date" value={f.date} max="2100-12-31" onChange={(e) => set("date", e.target.value)} />
         </Field>
 
-        <Field label="What was it for?" hint="A few words you'll recognise later">
+        <Field label={tr("txn.whatFor")} hint={tr("txn.whatForHint")}>
           <Input
             value={f.description}
             maxLength={300}
-            placeholder={k === "expense" ? "e.g. Mandap flowers" : k === "income" ? "e.g. Final bill" : "e.g. 2nd instalment"}
+            placeholder={k === "expense" ? tr("txn.phExpense") : k === "income" ? tr("txn.phIncome") : tr("txn.phOther")}
             onChange={(e) => set("description", e.target.value)}
           />
         </Field>
 
         <button type="button" onClick={() => setMore((m) => !m)} className="flex items-center gap-1 text-[14px] font-semibold text-brand">
           <ChevronDown className={cn("size-4 transition-transform", more && "rotate-180")} />
-          More details
+          {tr("common.moreDetails")}
         </button>
         {more && (
           <div className="grid gap-4 sm:grid-cols-2">
             {isBill && (
               <>
-                <Field label="GST / tax included" hint="Part of the amount above">
+                <Field label={tr("txn.tax")} hint={tr("txn.taxHint")}>
                   <MoneyInput value={f.tax} onChange={(v) => set("tax", v)} />
                 </Field>
-                <Field label="Bill / invoice no.">
+                <Field label={tr("txn.invoice")}>
                   <Input value={f.invoice_number} maxLength={50} onChange={(e) => set("invoice_number", e.target.value)} />
                 </Field>
                 {f.settle !== "full" && (
-                  <Field label={k === "expense" ? "Pay by" : "Due by"}>
+                  <Field label={k === "expense" ? tr("txn.payBy") : tr("txn.dueBy")}>
                     <Input type="date" value={f.due_date} onChange={(e) => set("due_date", e.target.value)} />
                   </Field>
                 )}
               </>
             )}
-            <Field label="Reference (UTR / cheque no.)">
+            <Field label={tr("txn.reference")}>
               <Input value={f.reference} maxLength={100} onChange={(e) => set("reference", e.target.value)} />
             </Field>
-            <Field label="Notes" className="sm:col-span-2">
+            <Field label={tr("common.notes")} className="sm:col-span-2">
               <Textarea value={f.notes} onChange={(e) => set("notes", e.target.value)} />
             </Field>
           </div>
         )}
 
         {correcting && (
-          <Field label="Why are you correcting it?" required>
-            <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. it was 55,000 not 50,000" />
+          <Field label={tr("txn.whyCorrect")} required>
+            <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={tr("txn.whyPh")} />
           </Field>
         )}
 

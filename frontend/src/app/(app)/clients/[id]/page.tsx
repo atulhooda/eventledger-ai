@@ -5,7 +5,8 @@ import { ArrowLeft, Mail, MapPin, Phone } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { api } from "@/lib/api";
-import { formatCompact, formatDate, titleCase } from "@/lib/format";
+import { fmt, tEnum } from "@/i18n/dict";
+import { formatCompact, formatDate } from "@/lib/format";
 import { useInvalidateFinancials } from "@/lib/queries";
 import { useCan, useSession } from "@/lib/session";
 import type { EventItem } from "@/lib/types";
@@ -23,6 +24,7 @@ function statusTone(s: string): "neutral" | "pos" | "neg" | "warn" | "brand" {
 }
 
 function EventList({ events, empty }: { events: EventItem[]; empty: string }) {
+  const { t } = useSession();
   if (!events.length) return <div className="py-3 text-[14.5px] text-muted">{empty}</div>;
   return (
     <ul className="divide-y divide-line">
@@ -32,12 +34,12 @@ function EventList({ events, empty }: { events: EventItem[]; empty: string }) {
             <div className="min-w-0">
               <div className="truncate text-[15px] font-semibold">{e.name}</div>
               <div className="text-[13.5px] text-muted">
-                {titleCase(e.event_type)}
+                {tEnum(t, "eventType", e.event_type)}
                 {e.start_date && ` · ${formatDate(e.start_date, { year: true })}`}
                 {e.contract_value_paise > 0 && ` · ${formatCompact(e.contract_value_paise)}`}
               </div>
             </div>
-            <Badge tone={statusTone(e.status)}>{titleCase(e.status)}</Badge>
+            <Badge tone={statusTone(e.status)}>{tEnum(t, "eventStatus", e.status)}</Badge>
           </Link>
         </li>
       ))}
@@ -63,18 +65,18 @@ export default function ClientDetailPage() {
     mutationFn: () => api.patchClient(id, { is_active: !c?.is_active }),
     onSuccess: async (r) => {
       await invalidate();
-      toast(r.is_active ? "Client restored" : "Client archived");
+      toast(r.is_active ? t("client.restored") : t("client.archived"));
     },
-    onError: (e) => toast(e instanceof Error ? e.message : "Could not update", "neg"),
+    onError: (e) => toast(e instanceof Error ? e.message : t("common.couldNotUpdate"), "neg"),
   });
   const del = useMutation({
     mutationFn: () => api.deleteClient(id),
     onSuccess: async () => {
       await invalidate();
-      toast("Client deleted");
+      toast(t("client.deleted"));
       router.push("/clients");
     },
-    onError: (e) => toast(e instanceof Error ? e.message : "Could not delete", "neg"),
+    onError: (e) => toast(e instanceof Error ? e.message : t("common.couldNotDelete"), "neg"),
   });
 
   if (cq.isError) return <ErrorState error={cq.error} onRetry={() => cq.refetch()} />;
@@ -92,7 +94,7 @@ export default function ClientDetailPage() {
 
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <Label dot="brand">Client{c.company ? ` · ${c.company}` : ""}</Label>
+          <Label dot="brand">{t("common.client")}{c.company ? ` · ${c.company}` : ""}</Label>
           <h1 className="mt-3 text-[40px] font-extrabold leading-[1.02] tracking-[-0.035em] sm:text-[52px]">
             {c.name}
             <span className="text-brand">.</span>
@@ -113,7 +115,7 @@ export default function ClientDetailPage() {
                 <MapPin className="size-4" /> {c.city}
               </span>
             )}
-            {!c.is_active && <Badge>Archived</Badge>}
+            {!c.is_active && <Badge>{t("common.archived")}</Badge>}
           </div>
           {c.aliases.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -130,47 +132,51 @@ export default function ClientDetailPage() {
           </Button>
           {can.manageEvents && (
             <Button variant="secondary" onClick={() => entry.openEvent({ client_id: c.id })}>
-              New event
+              {t("client.newEvent")}
             </Button>
           )}
         </div>
       </div>
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Total business" value={formatCompact(c.total_business_paise)} sub={<Money paise={c.total_business_paise} />} />
+        <Stat label={t("clients.totalBusiness")} value={formatCompact(c.total_business_paise)} sub={<Money paise={c.total_business_paise} />} />
         <Stat
           label={t("money.toReceive")}
           value={formatCompact(c.receivable_paise)}
           tone={c.receivable_paise > 0 ? "pos" : undefined}
-          sub={c.receivable_paise > 0 ? "Billed but not yet paid" : "Nothing pending"}
+          sub={c.receivable_paise > 0 ? t("client.billedNotPaid") : t("common.nothingPending")}
         />
         <Stat
-          label="Advance held"
+          label={t("clients.advanceHeld")}
           value={formatCompact(c.advance_paise)}
           tone={c.advance_paise > 0 ? "brand" : undefined}
-          sub="Received before billing — not income yet"
+          sub={t("client.advanceSub")}
         />
-        <Stat label="Events" value={c.event_count} sub={pipeline.length ? `${pipeline.length} in enquiry pipeline` : "No open enquiries"} />
+        <Stat
+          label={t("common.events")}
+          value={c.event_count}
+          sub={pipeline.length ? fmt(t("client.pipelineCount"), { n: pipeline.length }) : t("client.noOpen")}
+        />
       </div>
 
       <div className="mb-6 grid gap-6 lg:grid-cols-[1fr_1.2fr]">
         <Card className="p-6">
-          <Label dot="warn">Enquiry pipeline</Label>
-          {eq.isLoading ? <Skeleton className="mt-4 h-20" /> : <div className="mt-2"><EventList events={pipeline} empty="No open enquiries or quotations." /></div>}
+          <Label dot="warn">{t("client.pipeline")}</Label>
+          {eq.isLoading ? <Skeleton className="mt-4 h-20" /> : <div className="mt-2"><EventList events={pipeline} empty={t("client.noOpenLong")} /></div>}
         </Card>
         <Card className="p-6">
-          <Label>Events</Label>
+          <Label>{t("common.events")}</Label>
           {eq.isLoading ? (
             <Skeleton className="mt-4 h-20" />
           ) : events.length === 0 ? (
             <div className="mt-4">
               <EmptyState
-                title="No events yet"
-                action={can.manageEvents ? <Button onClick={() => entry.openEvent({ client_id: c.id })}>Create event</Button> : undefined}
+                title={t("common.noEventsYet")}
+                action={can.manageEvents ? <Button onClick={() => entry.openEvent({ client_id: c.id })}>{t("action.createEvent")}</Button> : undefined}
               />
             </div>
           ) : (
-            <div className="mt-2"><EventList events={others} empty="Only enquiries so far." /></div>
+            <div className="mt-2"><EventList events={others} empty={t("client.onlyEnquiries")} /></div>
           )}
         </Card>
       </div>
@@ -181,14 +187,14 @@ export default function ClientDetailPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="p-6">
-          <Label>Details & notes</Label>
+          <Label>{t("client.detailsNotes")}</Label>
           <dl className="mt-3 divide-y divide-line text-[14.5px]">
             {[
-              ["Company", c.company],
-              ["Address", c.address],
-              ["GSTIN", c.gstin],
-              ["Found you via", c.source],
-              ["Client since", formatDate(c.created_at, { year: true })],
+              [t("common.company"), c.company],
+              [t("common.address"), c.address],
+              [t("common.gstin"), c.gstin],
+              [t("client.foundVia"), c.source],
+              [t("client.since"), formatDate(c.created_at, { year: true })],
             ]
               .filter(([, v]) => v)
               .map(([k, v]) => (
@@ -202,27 +208,27 @@ export default function ClientDetailPage() {
         </Card>
         {can.manageParties && (
           <Card className="no-print p-6">
-            <Label>Manage</Label>
+            <Label>{t("common.manage")}</Label>
             <div className="mt-4 flex flex-wrap gap-2">
               <Button variant="secondary" onClick={() => entry.openParty("client", c)}>
                 {t("action.edit")}
               </Button>
               <Button variant="secondary" loading={archive.isPending} onClick={() => archive.mutate()}>
-                {c.is_active ? "Archive" : "Restore"}
+                {c.is_active ? t("common.archive") : t("common.restore")}
               </Button>
               <Button
                 variant="ghost"
                 className="text-neg"
                 loading={del.isPending}
                 onClick={() => {
-                  if (window.confirm(`Delete ${c.name}? Only possible if they have no events or entries.`)) del.mutate();
+                  if (window.confirm(fmt(t("client.deleteConfirm"), { name: c.name }))) del.mutate();
                 }}
               >
                 {t("action.delete")}
               </Button>
             </div>
             <p className="mt-3 text-[13.5px] text-muted">
-              Clients with events or payments can’t be deleted — archive them instead so their history stays intact.
+              {t("client.cantDelete")}
             </p>
           </Card>
         )}

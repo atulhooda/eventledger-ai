@@ -3,10 +3,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Download, Printer, XCircle } from "lucide-react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { downloadCSV, rupees } from "@/lib/csv";
-import { cn, formatCompact, formatDate, formatINR, pct, titleCase } from "@/lib/format";
+import { fmt, tEnum, type Key } from "@/i18n/dict";
+import { cn, formatCompact, formatDate, formatINR, pct } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import type { AccountSum } from "@/lib/types";
 import { Donut, Legend, MonthlyBars } from "@/components/charts";
@@ -34,6 +36,27 @@ type Csv = { name: string; header: string[]; rows: (string | number | null | und
 /* ------------------------------------------------------------------ shared bits */
 
 export function Toolbar({ title, csv, children }: { title: string; csv?: () => Csv | null; children?: ReactNode }) {
+  const { t } = useSession();
+  const params = useSearchParams();
+  const router = useRouter();
+  const path = usePathname();
+  const wantDownload = params.get("download") === "1";
+  const fired = useRef(false);
+
+  // `?download=1` (e.g. from the assistant): download this report's CSV once its data is loaded,
+  // then drop the flag from the URL. No deps on purpose: `csv` is a fresh closure every render and
+  // only returns non-null once data has arrived; the ref makes it fire exactly once.
+  useEffect(() => {
+    if (!wantDownload || fired.current || !csv) return;
+    const c = csv();
+    if (!c) return;
+    fired.current = true;
+    downloadCSV(c.name, c.header, c.rows);
+    const p = new URLSearchParams(params.toString());
+    p.delete("download");
+    router.replace(`${path}${p.toString() ? `?${p}` : ""}`, { scroll: false });
+  });
+
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <Label dot="brand">{title}</Label>
@@ -48,11 +71,11 @@ export function Toolbar({ title, csv, children }: { title: string; csv?: () => C
               if (c) downloadCSV(c.name, c.header, c.rows);
             }}
           >
-            <Download className="size-4" /> Export CSV
+            <Download className="size-4" /> {t("action.export")}
           </Button>
         )}
         <Button variant="secondary" size="sm" onClick={() => window.print()}>
-          <Printer className="size-4" /> Print
+          <Printer className="size-4" /> {t("action.print")}
         </Button>
       </div>
     </div>
@@ -116,7 +139,7 @@ export function OverviewTab({ range }: { range: Range }) {
   return (
     <div className="space-y-6">
       <Toolbar
-        title="Overview"
+        title={t("rep.overview")}
         csv={() => ({
           name: `overview-${tag(range)}`,
           header: ["Month", "Income (₹)", "Expenses (₹)", "Profit (₹)", "Money in (₹)", "Money out (₹)"],
@@ -135,7 +158,7 @@ export function OverviewTab({ range }: { range: Range }) {
       </div>
       <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
         <Card className="p-6">
-          <Label className="mb-4">Revenue vs expenses · by month</Label>
+          <Label className="mb-4">{t("dash.revVsExp")}</Label>
           <MonthlyBars
             data={pl.data}
             a={{ key: "income_paise", label: t("money.revenue"), color: "#2F8F46" }}
@@ -143,12 +166,12 @@ export function OverviewTab({ range }: { range: Range }) {
           />
         </Card>
         <Card className="p-6">
-          <Label>Where the money went</Label>
+          <Label>{t("dash.whereMoneyWent")}</Label>
           {topCats.length === 0 ? (
-            <div className="mt-6 text-[15px] text-muted">No expenses in this period.</div>
+            <div className="mt-6 text-[15px] text-muted">{t("dash.noExpenses")}</div>
           ) : (
             <div className="mt-5 flex flex-col items-center gap-6">
-              <Donut data={topCats.map((c) => ({ name: c.name, value: c.amount_paise }))} centerValue={formatCompact(expenses)} centerLabel="spent" />
+              <Donut data={topCats.map((c) => ({ name: c.name, value: c.amount_paise }))} centerValue={formatCompact(expenses)} centerLabel={t("dash.spentCenter")} />
               <div className="w-full">
                 <Legend items={topCats.map((c) => ({ label: c.name, value: formatCompact(c.amount_paise), sub: pct(c.share_bp) }))} />
               </div>
@@ -157,14 +180,15 @@ export function OverviewTab({ range }: { range: Range }) {
         </Card>
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
-        <TopList title="Top vendors · spent" rows={vendors.data} base="/vendors" />
-        <TopList title="Top clients · revenue" rows={clients.data} base="/clients" />
+        <TopList title={t("rep.topVendors")} rows={vendors.data} base="/vendors" />
+        <TopList title={t("rep.topClients")} rows={clients.data} base="/clients" />
       </div>
     </div>
   );
 }
 
 function TopList({ title, rows, base }: { title: string; rows?: { party_id: string; name: string; amount_paise: number; event_count: number }[]; base: string }) {
+  const { t } = useSession();
   const top = (rows ?? []).slice(0, 6);
   const max = top[0]?.amount_paise ?? 0;
   return (
@@ -173,7 +197,7 @@ function TopList({ title, rows, base }: { title: string; rows?: { party_id: stri
       {!rows ? (
         <Skeleton className="mt-4 h-40" />
       ) : top.length === 0 ? (
-        <div className="mt-5 text-[15px] text-muted">Nothing in this period.</div>
+        <div className="mt-5 text-[15px] text-muted">{t("common.nothingInPeriod")}</div>
       ) : (
         <ul className="mt-4 space-y-4">
           {top.map((r) => (
@@ -196,7 +220,7 @@ function TopList({ title, rows, base }: { title: string; rows?: { party_id: stri
 /* ------------------------------------------------------------------ Events */
 
 export function EventsTab() {
-  const { orgId } = useSession();
+  const { orgId, t } = useSession();
   const [pipeline, setPipeline] = useState<"no" | "yes">("no");
   const q = useQuery({
     queryKey: ["reports", orgId, "events", pipeline],
@@ -205,7 +229,7 @@ export function EventsTab() {
   return (
     <div>
       <Toolbar
-        title="Event profitability"
+        title={t("rep.eventProfit")}
         csv={() =>
           q.data
             ? {
@@ -223,8 +247,8 @@ export function EventsTab() {
           value={pipeline}
           onChange={setPipeline}
           options={[
-            { value: "no", label: "Confirmed & done" },
-            { value: "yes", label: "Include enquiries" },
+            { value: "no", label: t("rep.confirmedDone") },
+            { value: "yes", label: t("rep.includeEnquiries") },
           ]}
         />
       </Toolbar>
@@ -233,18 +257,18 @@ export function EventsTab() {
       ) : !q.data ? (
         <Loading />
       ) : q.data.length === 0 ? (
-        <EmptyState title="No events yet" />
+        <EmptyState title={t("common.noEventsYet")} />
       ) : (
         <Table
           head={
             <>
-              <Th>Event</Th>
-              <Th right>Revenue</Th>
-              <Th right>Spent</Th>
-              <Th right>Profit</Th>
-              <Th className="min-w-40">Budget used</Th>
-              <Th right>Received</Th>
-              <Th right>Still to collect</Th>
+              <Th>{t("common.event")}</Th>
+              <Th right>{t("money.revenue")}</Th>
+              <Th right>{t("common.spent")}</Th>
+              <Th right>{t("money.profit")}</Th>
+              <Th className="min-w-40">{t("rep.budgetUsed")}</Th>
+              <Th right>{t("common.received")}</Th>
+              <Th right>{t("rep.stillToCollect")}</Th>
             </>
           }
         >
@@ -257,7 +281,7 @@ export function EventsTab() {
                     {e.name}
                   </Link>
                   <div className="text-[13px] text-muted">
-                    {titleCase(e.status)} {e.start_date && `· ${formatDate(e.start_date, { year: true })}`}
+                    {tEnum(t, "eventStatus", e.status)} {e.start_date && `· ${formatDate(e.start_date, { year: true })}`}
                     {e.client_name && ` · ${e.client_name}`}
                   </div>
                 </Td>
@@ -276,11 +300,11 @@ export function EventsTab() {
                     <>
                       <ProgressBar bp={f.budget_used_bp} alert={f.budget_alert} />
                       <div className={cn("mt-1 text-[12.5px]", f.budget_alert === "over" ? "text-neg" : f.budget_alert === "warning" ? "text-warn" : "text-muted")}>
-                        {pct(f.budget_used_bp)} of {formatCompact(f.budget_paise)}
+                        {fmt(t("rep.pctOf"), { pct: pct(f.budget_used_bp), amt: formatCompact(f.budget_paise) })}
                       </div>
                     </>
                   ) : (
-                    <span className="text-[13px] text-muted">No budget</span>
+                    <span className="text-[13px] text-muted">{t("common.noBudget")}</span>
                   )}
                 </Td>
                 <Td right>
@@ -301,7 +325,7 @@ export function EventsTab() {
 /* ------------------------------------------------------------------ Categories */
 
 export function CategoriesTab({ range }: { range: Range }) {
-  const { orgId } = useSession();
+  const { orgId, t } = useSession();
   const [kind, setKind] = useState<"expense" | "income">("expense");
   const q = useQuery({
     queryKey: ["reports", orgId, "categories", kind, range],
@@ -311,26 +335,29 @@ export function CategoriesTab({ range }: { range: Range }) {
   return (
     <div>
       <Toolbar
-        title={kind === "expense" ? "Spending by category" : "Income by category"}
+        title={kind === "expense" ? t("rep.spendByCat") : t("rep.incomeByCat")}
         csv={() =>
           q.data ? { name: `categories-${kind}-${tag(range)}`, header: ["Category", "Amount (₹)", "Share %"], rows: q.data.map((r) => [r.name, rupees(r.amount_paise), (r.share_bp / 100).toFixed(1)]) } : null
         }
       >
-        <Segmented value={kind} onChange={setKind} options={[{ value: "expense", label: "Expenses" }, { value: "income", label: "Income" }]} />
+        <Segmented value={kind} onChange={setKind} options={[
+            { value: "expense", label: t("money.expenses") },
+            { value: "income", label: t("rep.income") },
+          ]} />
       </Toolbar>
       {q.isError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : !q.data ? (
         <Loading />
       ) : q.data.length === 0 ? (
-        <EmptyState title="Nothing in this period" />
+        <EmptyState title={t("common.nothingInPeriod")} />
       ) : (
         <Table
           head={
             <>
-              <Th>Category</Th>
-              <Th className="w-1/3">Share</Th>
-              <Th right>Amount</Th>
+              <Th>{t("common.category")}</Th>
+              <Th className="w-1/3">{t("common.share")}</Th>
+              <Th right>{t("common.amount")}</Th>
             </>
           }
         >
@@ -349,7 +376,7 @@ export function CategoriesTab({ range }: { range: Range }) {
             </tr>
           ))}
           <tr className="bg-card-soft font-bold">
-            <Td>Total</Td>
+            <Td>{t("common.total")}</Td>
             <Td />
             <Td right>
               <Money paise={total} />
@@ -364,7 +391,7 @@ export function CategoriesTab({ range }: { range: Range }) {
 /* ------------------------------------------------------------------ Vendors / clients */
 
 export function PartiesTab({ range, party }: { range: Range; party: "vendor" | "client" }) {
-  const { orgId } = useSession();
+  const { orgId, t } = useSession();
   const q = useQuery({
     queryKey: ["reports", orgId, "parties", party, range],
     queryFn: () => api.partyReport({ party, date_from: range.from, date_to: range.to }),
@@ -374,7 +401,7 @@ export function PartiesTab({ range, party }: { range: Range; party: "vendor" | "
   return (
     <div>
       <Toolbar
-        title={party === "vendor" ? "Spending by vendor" : "Revenue by client"}
+        title={party === "vendor" ? t("rep.spendByVendor") : t("rep.revenueByClient")}
         csv={() =>
           q.data
             ? { name: `${party}s-${tag(range)}`, header: [party === "vendor" ? "Vendor" : "Client", "Events", "Amount (₹)"], rows: q.data.map((r) => [r.name, r.event_count, rupees(r.amount_paise)]) }
@@ -386,15 +413,15 @@ export function PartiesTab({ range, party }: { range: Range; party: "vendor" | "
       ) : !q.data ? (
         <Loading />
       ) : q.data.length === 0 ? (
-        <EmptyState title="Nothing in this period" />
+        <EmptyState title={t("common.nothingInPeriod")} />
       ) : (
         <Table
           head={
             <>
-              <Th>{party === "vendor" ? "Vendor" : "Client"}</Th>
-              <Th right>Events</Th>
-              <Th className="w-1/3">Share</Th>
-              <Th right>{party === "vendor" ? "Spent" : "Revenue"}</Th>
+              <Th>{party === "vendor" ? t("common.vendor") : t("common.client")}</Th>
+              <Th right>{t("common.events")}</Th>
+              <Th className="w-1/3">{t("common.share")}</Th>
+              <Th right>{party === "vendor" ? t("common.spent") : t("money.revenue")}</Th>
             </>
           }
         >
@@ -423,7 +450,7 @@ export function PartiesTab({ range, party }: { range: Range; party: "vendor" | "
             );
           })}
           <tr className="bg-card-soft font-bold">
-            <Td>Total</Td>
+            <Td>{t("common.total")}</Td>
             <Td />
             <Td />
             <Td right>
@@ -438,12 +465,12 @@ export function PartiesTab({ range, party }: { range: Range; party: "vendor" | "
 
 /* ------------------------------------------------------------------ Outstanding */
 
-const AGE: { key: string; label: string }[] = [
-  { key: "current", label: "Not yet due" },
-  { key: "1_30", label: "1–30 days late" },
-  { key: "31_60", label: "31–60 days late" },
-  { key: "61_90", label: "61–90 days late" },
-  { key: "90_plus", label: "90+ days late" },
+const AGE: { key: string; label: Key }[] = [
+  { key: "current", label: "rep.age.current" },
+  { key: "1_30", label: "rep.age.1_30" },
+  { key: "31_60", label: "rep.age.31_60" },
+  { key: "61_90", label: "rep.age.61_90" },
+  { key: "90_plus", label: "rep.age.90_plus" },
 ];
 
 export function OutstandingTab({ side }: { side: "receivable" | "payable" }) {
@@ -472,22 +499,22 @@ export function OutstandingTab({ side }: { side: "receivable" | "payable" }) {
       ) : (
         <>
           <div className="grid gap-4 sm:grid-cols-3 xl:grid-cols-6">
-            <Stat label={recv ? "Total to receive" : "Total to pay"} value={formatCompact(q.data.total_paise)} tone={recv ? "pos" : q.data.total_paise ? "neg" : undefined} sub={formatINR(q.data.total_paise)} />
+            <Stat label={recv ? t("rep.totalToReceive") : t("rep.totalToPay")} value={formatCompact(q.data.total_paise)} tone={recv ? "pos" : q.data.total_paise ? "neg" : undefined} sub={formatINR(q.data.total_paise)} />
             {AGE.map((a) => (
-              <Stat key={a.key} label={a.label} value={formatCompact(q.data.ageing[a.key] ?? 0)} tone={a.key !== "current" && (q.data.ageing[a.key] ?? 0) > 0 ? "neg" : undefined} />
+              <Stat key={a.key} label={t(a.label)} value={formatCompact(q.data.ageing[a.key] ?? 0)} tone={a.key !== "current" && (q.data.ageing[a.key] ?? 0) > 0 ? "neg" : undefined} />
             ))}
           </div>
           {q.data.rows.length === 0 ? (
-            <EmptyState title={recv ? "No one owes you money right now" : "You don't owe any vendor right now"} />
+            <EmptyState title={recv ? t("rep.noOneOwes") : t("rep.youOweNone")} />
           ) : (
             <Table
               head={
                 <>
-                  <Th>{recv ? "Client" : "Vendor"}</Th>
-                  <Th>For</Th>
-                  <Th>Due</Th>
-                  <Th right>Bill</Th>
-                  <Th right>Outstanding</Th>
+                  <Th>{recv ? t("common.client") : t("common.vendor")}</Th>
+                  <Th>{t("rep.for")}</Th>
+                  <Th>{t("rep.due")}</Th>
+                  <Th right>{t("rep.bill")}</Th>
+                  <Th right>{t("rep.outstanding")}</Th>
                 </>
               }
             >
@@ -504,13 +531,13 @@ export function OutstandingTab({ side }: { side: "receivable" | "payable" }) {
                   </Td>
                   <Td>
                     <Link href={`/transactions?open=${r.txn_id}`} className="hover:text-brand">
-                      {[r.event_name, r.category_name, r.description].filter(Boolean).join(" · ") || "Bill"}
+                      {[r.event_name, r.category_name, r.description].filter(Boolean).join(" · ") || t("rep.bill")}
                     </Link>
-                    <div className="text-[13px] text-muted">Billed {formatDate(r.date, { year: true })}</div>
+                    <div className="text-[13px] text-muted">{fmt(t("rep.billed"), { date: formatDate(r.date, { year: true }) })}</div>
                   </Td>
                   <Td>
                     <div>{formatDate(r.due_date ?? r.date, { year: true })}</div>
-                    {r.days_overdue > 0 ? <div className="text-[13px] font-semibold text-neg">{r.days_overdue} days overdue</div> : <div className="text-[13px] text-muted">Not yet due</div>}
+                    {r.days_overdue > 0 ? <div className="text-[13px] font-semibold text-neg">{fmt(t("rep.daysOverdue"), { n: r.days_overdue })}</div> : <div className="text-[13px] text-muted">{t("rep.age.current")}</div>}
                   </Td>
                   <Td right>
                     <Money paise={r.amount_paise} tone="muted" />
@@ -523,12 +550,12 @@ export function OutstandingTab({ side }: { side: "receivable" | "payable" }) {
             </Table>
           )}
           <Card className="p-6">
-            <Label>{recv ? "Advances you are holding for clients" : "Advances you have given vendors"}</Label>
+            <Label>{recv ? t("rep.advHolding") : t("rep.advGiven")}</Label>
             <p className="mt-1 text-[14px] text-muted">
-              {recv ? "Money received before billing — not counted as income until it is used against a bill." : "Money paid before a bill — not counted as an expense until it is used against a bill."}
+              {recv ? t("rep.advHoldingSub") : t("rep.advGivenSub")}
             </p>
             {q.data.advances.length === 0 ? (
-              <div className="mt-4 text-[15px] text-muted">None.</div>
+              <div className="mt-4 text-[15px] text-muted">{t("common.none")}</div>
             ) : (
               <ul className="mt-4 divide-y divide-line">
                 {q.data.advances.map((a) => (
@@ -540,7 +567,7 @@ export function OutstandingTab({ side }: { side: "receivable" | "payable" }) {
                   </li>
                 ))}
                 <li className="flex items-center justify-between py-2.5 text-[15px] font-bold">
-                  <span>Total</span>
+                  <span>{t("common.total")}</span>
                   <Money paise={q.data.total_advances_paise} />
                 </li>
               </ul>
@@ -563,7 +590,7 @@ export function CashFlowTab({ range }: { range: Range }) {
   return (
     <div>
       <Toolbar
-        title="Cash flow"
+        title={t("rep.cashFlow")}
         csv={() =>
           q.data
             ? {
@@ -579,7 +606,7 @@ export function CashFlowTab({ range }: { range: Range }) {
             : null
         }
       >
-        {q.data && <Check ok={q.data.reconciles} okText="Ties to cash & bank" badText="Does not tie — check entries" />}
+        {q.data && <Check ok={q.data.reconciles} okText={t("rep.ties")} badText={t("rep.notTie")} />}
       </Toolbar>
       {q.isError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
@@ -588,10 +615,15 @@ export function CashFlowTab({ range }: { range: Range }) {
       ) : (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <Stat label="Cash + bank at start" value={formatCompact(q.data.opening_paise)} sub={formatINR(q.data.opening_paise)} />
+            <Stat label={t("rep.start")} value={formatCompact(q.data.opening_paise)} sub={formatINR(q.data.opening_paise)} />
             <Stat label={t("money.in")} value={formatCompact(q.data.total_in_paise)} tone="pos" sub={formatINR(q.data.total_in_paise)} />
             <Stat label={t("money.out")} value={formatCompact(q.data.total_out_paise)} sub={formatINR(q.data.total_out_paise)} />
-            <Stat label="Cash + bank at end" value={formatCompact(q.data.closing_paise)} tone="brand" sub={`Net ${formatINR(q.data.net_paise, { sign: true })}`} />
+            <Stat
+              label={t("rep.end")}
+              value={formatCompact(q.data.closing_paise)}
+              tone="brand"
+              sub={fmt(t("rep.net"), { amt: formatINR(q.data.net_paise, { sign: true }) })}
+            />
           </div>
           <div className="grid gap-6 lg:grid-cols-2">
             <FlowList title={t("money.in")} rows={q.data.inflows} total={q.data.total_in_paise} tone="pos" />
@@ -604,11 +636,12 @@ export function CashFlowTab({ range }: { range: Range }) {
 }
 
 function FlowList({ title, rows, total, tone }: { title: string; rows: { label: string; amount_paise: number }[]; total: number; tone?: "pos" }) {
+  const { t } = useSession();
   return (
     <Card className="p-6">
       <Label>{title}</Label>
       {rows.length === 0 ? (
-        <div className="mt-4 text-[15px] text-muted">None.</div>
+        <div className="mt-4 text-[15px] text-muted">{t("common.none")}</div>
       ) : (
         <ul className="mt-4 divide-y divide-line">
           {rows.map((r) => (
@@ -618,7 +651,7 @@ function FlowList({ title, rows, total, tone }: { title: string; rows: { label: 
             </li>
           ))}
           <li className="flex items-center justify-between py-2.5 text-[15px] font-bold">
-            <span>Total</span>
+            <span>{t("common.total")}</span>
             <Money paise={total} tone={tone} />
           </li>
         </ul>
@@ -658,7 +691,7 @@ function TotalRow({ label, paise, strong }: { label: string; paise: number; stro
 }
 
 export function ProfitLossTab({ range }: { range: Range }) {
-  const { orgId } = useSession();
+  const { orgId, t } = useSession();
   const q = useQuery({
     queryKey: ["reports", orgId, "profit-loss", range],
     queryFn: () => api.profitLoss({ date_from: range.from, date_to: range.to }),
@@ -666,7 +699,7 @@ export function ProfitLossTab({ range }: { range: Range }) {
   return (
     <div>
       <Toolbar
-        title={`Profit & loss · ${formatDate(range.from, { year: true })} – ${formatDate(range.to, { year: true })}`}
+        title={fmt(t("rep.pl"), { from: formatDate(range.from, { year: true }), to: formatDate(range.to, { year: true }) })}
         csv={() =>
           q.data
             ? {
@@ -691,24 +724,24 @@ export function ProfitLossTab({ range }: { range: Range }) {
         <Table
           head={
             <>
-              <Th>Account</Th>
-              <Th right>Amount</Th>
+              <Th>{t("rep.account")}</Th>
+              <Th right>{t("common.amount")}</Th>
             </>
           }
         >
           <tr>
-            <Td className="font-mono text-[11.5px] uppercase tracking-[0.2em] text-muted">Income</Td>
+            <Td className="font-mono text-[11.5px] uppercase tracking-[0.2em] text-muted">{t("rep.income")}</Td>
             <Td />
           </tr>
           <AccountRows rows={q.data.income} />
-          <TotalRow label="Total income" paise={q.data.total_income_paise} />
+          <TotalRow label={t("rep.totalIncome")} paise={q.data.total_income_paise} />
           <tr>
-            <Td className="font-mono text-[11.5px] uppercase tracking-[0.2em] text-muted">Expenses</Td>
+            <Td className="font-mono text-[11.5px] uppercase tracking-[0.2em] text-muted">{t("money.expenses")}</Td>
             <Td />
           </tr>
           <AccountRows rows={q.data.expenses} />
-          <TotalRow label="Total expenses" paise={q.data.total_expenses_paise} />
-          <TotalRow label={`Net profit · margin ${pct(q.data.margin_bp)}`} paise={q.data.net_profit_paise} strong />
+          <TotalRow label={t("rep.totalExpenses")} paise={q.data.total_expenses_paise} />
+          <TotalRow label={fmt(t("rep.netProfit"), { pct: pct(q.data.margin_bp) })} paise={q.data.net_profit_paise} strong />
         </Table>
       )}
     </div>
@@ -718,12 +751,12 @@ export function ProfitLossTab({ range }: { range: Range }) {
 /* ------------------------------------------------------------------ Advanced: balance sheet */
 
 export function BalanceSheetTab({ asOf }: { asOf: string }) {
-  const { orgId } = useSession();
+  const { orgId, t } = useSession();
   const q = useQuery({ queryKey: ["reports", orgId, "balance-sheet", asOf], queryFn: () => api.balanceSheet({ as_of: asOf }) });
   return (
     <div>
       <Toolbar
-        title={`Balance sheet · as of ${formatDate(asOf, { year: true })}`}
+        title={fmt(t("rep.bs"), { date: formatDate(asOf, { year: true }) })}
         csv={() =>
           q.data
             ? {
@@ -742,7 +775,7 @@ export function BalanceSheetTab({ asOf }: { asOf: string }) {
             : null
         }
       >
-        {q.data && <Check ok={q.data.balanced} okText="Balanced" badText="Not balanced" />}
+        {q.data && <Check ok={q.data.balanced} okText={t("rep.balanced")} badText={t("rep.notBalanced")} />}
       </Toolbar>
       {q.isError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
@@ -753,33 +786,33 @@ export function BalanceSheetTab({ asOf }: { asOf: string }) {
           <Table
             head={
               <>
-                <Th>Assets</Th>
-                <Th right>Amount</Th>
+                <Th>{t("rep.assets")}</Th>
+                <Th right>{t("common.amount")}</Th>
               </>
             }
           >
             <AccountRows rows={q.data.assets} />
-            <TotalRow label="Total assets" paise={q.data.total_assets_paise} />
+            <TotalRow label={t("rep.totalAssets")} paise={q.data.total_assets_paise} />
           </Table>
           <Table
             head={
               <>
-                <Th>Liabilities & equity</Th>
-                <Th right>Amount</Th>
+                <Th>{t("rep.liabEquity")}</Th>
+                <Th right>{t("common.amount")}</Th>
               </>
             }
           >
             <AccountRows rows={q.data.liabilities} />
-            <TotalRow label="Total liabilities" paise={q.data.total_liabilities_paise} />
+            <TotalRow label={t("rep.totalLiab")} paise={q.data.total_liabilities_paise} />
             <AccountRows rows={q.data.equity} />
             <tr>
-              <Td>Profit to date (not yet closed)</Td>
+              <Td>{t("rep.profitToDate")}</Td>
               <Td right>
                 <Money paise={q.data.current_profit_paise} tone="auto" />
               </Td>
             </tr>
-            <TotalRow label="Total equity" paise={q.data.total_equity_paise} />
-            <TotalRow label="Liabilities + equity" paise={q.data.total_liabilities_paise + q.data.total_equity_paise} />
+            <TotalRow label={t("rep.totalEquity")} paise={q.data.total_equity_paise} />
+            <TotalRow label={t("rep.liabPlusEquity")} paise={q.data.total_liabilities_paise + q.data.total_equity_paise} />
           </Table>
         </div>
       )}
@@ -790,12 +823,12 @@ export function BalanceSheetTab({ asOf }: { asOf: string }) {
 /* ------------------------------------------------------------------ Advanced: trial balance */
 
 export function TrialBalanceTab({ asOf }: { asOf: string }) {
-  const { orgId } = useSession();
+  const { orgId, t } = useSession();
   const q = useQuery({ queryKey: ["reports", orgId, "trial-balance", asOf], queryFn: () => api.trialBalance({ as_of: asOf }) });
   return (
     <div>
       <Toolbar
-        title={`Trial balance · as of ${formatDate(asOf, { year: true })}`}
+        title={fmt(t("rep.tb"), { date: formatDate(asOf, { year: true }) })}
         csv={() =>
           q.data
             ? {
@@ -809,22 +842,22 @@ export function TrialBalanceTab({ asOf }: { asOf: string }) {
             : null
         }
       >
-        {q.data && <Check ok={q.data.balanced} okText="Debits = credits" badText="Debits ≠ credits" />}
+        {q.data && <Check ok={q.data.balanced} okText={t("rep.drEqCr")} badText={t("rep.drNeCr")} />}
       </Toolbar>
       {q.isError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : !q.data ? (
         <Loading />
       ) : q.data.rows.length === 0 ? (
-        <EmptyState title="No entries yet" />
+        <EmptyState title={t("common.noEntriesYet")} />
       ) : (
         <Table
           head={
             <>
-              <Th>Account</Th>
-              <Th>Type</Th>
-              <Th right>Debit</Th>
-              <Th right>Credit</Th>
+              <Th>{t("rep.account")}</Th>
+              <Th>{t("common.type")}</Th>
+              <Th right>{t("rep.debit")}</Th>
+              <Th right>{t("rep.credit")}</Th>
             </>
           }
         >
@@ -833,13 +866,13 @@ export function TrialBalanceTab({ asOf }: { asOf: string }) {
               <Td>
                 <span className="text-muted num">{r.code}</span> {r.name}
               </Td>
-              <Td className="text-muted">{titleCase(r.type)}</Td>
+              <Td className="text-muted">{tEnum(t, "acctType", r.type)}</Td>
               <Td right>{r.closing_debit_paise ? <Money paise={r.closing_debit_paise} /> : ""}</Td>
               <Td right>{r.closing_credit_paise ? <Money paise={r.closing_credit_paise} /> : ""}</Td>
             </tr>
           ))}
           <tr className="bg-card-soft font-bold">
-            <Td>Total</Td>
+            <Td>{t("common.total")}</Td>
             <Td />
             <Td right>
               <Money paise={q.data.total_debit_paise} />
@@ -857,7 +890,7 @@ export function TrialBalanceTab({ asOf }: { asOf: string }) {
 /* ------------------------------------------------------------------ Advanced: ledger */
 
 export function LedgerTab({ range }: { range: Range }) {
-  const { orgId } = useSession();
+  const { orgId, t } = useSession();
   const accounts = useQuery({ queryKey: ["accounts", orgId, "all"], queryFn: () => api.accounts() });
   const [picked, setPicked] = useState("");
   const accountId = picked || accounts.data?.find((a) => a.system_key === "bank")?.id || accounts.data?.[0]?.id || "";
@@ -869,7 +902,7 @@ export function LedgerTab({ range }: { range: Range }) {
   return (
     <div>
       <Toolbar
-        title="Account ledger"
+        title={t("rep.ledger")}
         csv={() =>
           q.data
             ? {
@@ -884,7 +917,7 @@ export function LedgerTab({ range }: { range: Range }) {
             : null
         }
       >
-        <Select className="h-9 w-72" value={accountId} onChange={(e) => setPicked(e.target.value)} aria-label="Account">
+        <Select className="h-9 w-72" value={accountId} onChange={(e) => setPicked(e.target.value)} aria-label={t("rep.account")}>
           {(accounts.data ?? []).map((a) => (
             <option key={a.id} value={a.id}>
               {a.code} · {a.name}
@@ -902,17 +935,17 @@ export function LedgerTab({ range }: { range: Range }) {
         <Table
           head={
             <>
-              <Th>Date</Th>
-              <Th>Narration</Th>
-              <Th right>Debit</Th>
-              <Th right>Credit</Th>
-              <Th right>Balance</Th>
+              <Th>{t("common.date")}</Th>
+              <Th>{t("rep.narration")}</Th>
+              <Th right>{t("rep.debit")}</Th>
+              <Th right>{t("rep.credit")}</Th>
+              <Th right>{t("common.balance")}</Th>
             </>
           }
         >
           <tr className="bg-card-soft">
             <Td>{formatDate(range.from)}</Td>
-            <Td className="font-semibold">Opening balance</Td>
+            <Td className="font-semibold">{t("rep.opening")}</Td>
             <Td />
             <Td />
             <Td right>
@@ -931,7 +964,7 @@ export function LedgerTab({ range }: { range: Range }) {
                   r.narration
                 )}
                 <div className="text-[12.5px] text-muted">
-                  {titleCase(r.voucher_type)} voucher {r.is_reversal && "· reversal"}
+                  {fmt(t("rep.voucher"), { type: tEnum(t, "voucher", r.voucher_type) })} {r.is_reversal && t("rep.reversal")}
                 </div>
               </Td>
               <Td right>{r.debit_paise ? <Money paise={r.debit_paise} /> : ""}</Td>
@@ -943,7 +976,7 @@ export function LedgerTab({ range }: { range: Range }) {
           ))}
           <tr className="bg-card-soft font-bold">
             <Td>{formatDate(range.to)}</Td>
-            <Td>Closing balance</Td>
+            <Td>{t("rep.closing")}</Td>
             <Td />
             <Td />
             <Td right>

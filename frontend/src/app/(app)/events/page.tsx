@@ -5,7 +5,8 @@ import { CalendarDays, MapPin, Search } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { api } from "@/lib/api";
-import { formatCompact, formatDate, pct, titleCase } from "@/lib/format";
+import { fmt, tEnum } from "@/i18n/dict";
+import { formatCompact, formatDate, pct } from "@/lib/format";
 import { useCan, useSession } from "@/lib/session";
 import type { EventItem } from "@/lib/types";
 import { useEntry } from "@/components/forms/EntryProvider";
@@ -59,17 +60,17 @@ export default function EventsPage() {
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <div className="relative w-full max-w-sm">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
-          <Input className="pl-10" placeholder="Search event, client, venue…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Input className="pl-10" placeholder={t("events.search")} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <Pills
           value={group}
           onChange={setGroup}
           options={[
             { value: "all", label: t("action.all"), count: counts.all },
-            { value: "pipeline", label: "Pipeline", count: counts.pipeline },
-            { value: "active", label: "Active", count: counts.active },
-            { value: "completed", label: "Completed", count: counts.completed },
-            { value: "cancelled", label: "Cancelled", count: counts.cancelled },
+            { value: "pipeline", label: t("events.pipeline"), count: counts.pipeline },
+            { value: "active", label: t("events.active"), count: counts.active },
+            { value: "completed", label: t("eventStatus.completed"), count: counts.completed },
+            { value: "cancelled", label: t("eventStatus.cancelled"), count: counts.cancelled },
           ]}
         />
       </div>
@@ -84,8 +85,8 @@ export default function EventsPage() {
       )}
       {q.data && rows.length === 0 && (
         <EmptyState
-          title={q.data.length === 0 ? "No events yet" : "No events match"}
-          sub={q.data.length === 0 ? "Create an event to track its budget, payments and profit." : "Try another filter or search."}
+          title={q.data.length === 0 ? t("common.noEventsYet") : t("events.noMatch")}
+          sub={q.data.length === 0 ? t("events.emptySub") : t("events.matchSub")}
           action={can.manageEvents && q.data.length === 0 ? <Button onClick={() => entry.openEvent()}>{t("action.createEvent")}</Button> : undefined}
         />
       )}
@@ -101,6 +102,7 @@ export default function EventsPage() {
 }
 
 function EventCard({ e }: { e: EventItem }) {
+  const { t } = useSession();
   const f = e.financials;
   const isPipeline = PIPELINE.includes(e.status);
   return (
@@ -109,14 +111,14 @@ function EventCard({ e }: { e: EventItem }) {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="truncate text-[17px] font-bold tracking-tight">{e.name}</div>
-            <div className="truncate text-[14px] text-muted">{e.client_name ?? "No client yet"} · {titleCase(e.event_type)}</div>
+            <div className="truncate text-[14px] text-muted">{e.client_name ?? t("events.noClientYet")} · {tEnum(t, "eventType", e.event_type)}</div>
           </div>
           <StatusBadge status={e.status} />
         </div>
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[13.5px] text-muted">
           <span className="flex items-center gap-1.5">
             <CalendarDays className="size-3.5" />
-            {e.start_date ? formatDate(e.start_date, { year: true }) : "Date not set"}
+            {e.start_date ? formatDate(e.start_date, { year: true }) : t("events.dateNotSet")}
           </span>
           {(e.venue || e.city) && (
             <span className="flex min-w-0 items-center gap-1.5">
@@ -128,11 +130,11 @@ function EventCard({ e }: { e: EventItem }) {
 
         <div className="mt-5 grid grid-cols-2 gap-4">
           <div>
-            <Label className="text-[10.5px]">Contract</Label>
+            <Label className="text-[10.5px]">{t("events.contract")}</Label>
             <div className="mt-1 text-[18px] font-bold"><Money paise={e.contract_value_paise} compact /></div>
           </div>
           <div className="text-right">
-            <Label className="justify-end text-[10.5px]">{isPipeline ? "Expected profit" : `Profit · ${pct(f?.margin_bp)}`}</Label>
+            <Label className="justify-end text-[10.5px]">{isPipeline ? t("events.expectedProfit") : `${t("money.profit")} · ${pct(f?.margin_bp)}`}</Label>
             <div className="mt-1 text-[18px] font-bold">
               <Money paise={isPipeline ? f?.expected_profit_paise : f?.profit_paise} compact tone="auto" />
             </div>
@@ -143,10 +145,10 @@ function EventCard({ e }: { e: EventItem }) {
           <div className="mt-auto pt-5">
             <div className="mb-1.5 flex items-center justify-between text-[13px] text-muted">
               <span className="num">
-                {formatCompact(f.expenses_paise)} spent of {formatCompact(f.budget_paise)}
+                {fmt(t("events.spentOf"), { spent: formatCompact(f.expenses_paise), budget: formatCompact(f.budget_paise) })}
               </span>
               {f.budget_alert !== "none" ? (
-                <Badge tone={f.budget_alert === "over" ? "neg" : "warn"}>{f.budget_alert === "over" ? "Over budget" : "Near budget"}</Badge>
+                <Badge tone={f.budget_alert === "over" ? "neg" : "warn"}>{f.budget_alert === "over" ? t("common.overBudget") : t("common.nearBudget")}</Badge>
               ) : (
                 <span className="num">{pct(f.budget_used_bp)}</span>
               )}
@@ -155,7 +157,7 @@ function EventCard({ e }: { e: EventItem }) {
           </div>
         ) : (
           <div className="mt-auto pt-5 text-[13px] text-muted">
-            {f && f.expenses_paise > 0 ? `${formatCompact(f.expenses_paise)} spent · no budget set` : "No budget set"}
+            {f && f.expenses_paise > 0 ? fmt(t("events.spentNoBudget"), { spent: formatCompact(f.expenses_paise) }) : t("common.noBudgetSet")}
           </div>
         )}
       </Card>

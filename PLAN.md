@@ -59,7 +59,8 @@ Event = cost centre. Journal lines carry `event_id`, `client_id` and `vendor_id`
 ✓ clients · ✓ vendors · ✓ events · ✓ event_budgets (per category) · ✓ event_tasks
 ✓ transactions (draft/confirmed/reversed, idempotency) · ✓ payment_allocations
 ✓ journal_entries · ✓ journal_lines · ✓ audit_logs
-Later phases: invoices, invoice_items, quotations, receipts (documents), bank_statements, bank_statement_lines, reconciliation_records, staff, inventory_items, equipment_bookings, reminders, notifications, ai_conversations, ai_messages, ai_action_drafts, financial_years (period locking).
+Phase 2 (migration 0002): ✓ ai_conversations · ✓ ai_messages · ✓ ai_drafts (versioned) · ✓ ai_documents (receipts, SHA-256 per org) · ✓ ai_usage_events.
+Later phases: invoices, invoice_items, quotations, bank_statements, bank_statement_lines, reconciliation_records, staff, inventory_items, equipment_bookings, reminders, notifications, financial_years (period locking).
 
 Every business table has `org_id` with an index. Every service lookup is scoped by `org_id`. Cross-references, such as an event's client, are checked to belong to the same org.
 
@@ -99,16 +100,39 @@ Acceptance (Phase 1):
 9. Event example: ₹10L revenue and ₹7.2L expenses show as ₹2.8L profit at 28% margin, with cash received shown separately.
 10. Data survives page refresh and server restart.
 
-### Phase 2 — AI (next)
-- [ ] Sarvam STT (`POST /speech-to-text`, `saaras:v4`, multipart, 30 s sync limit → chunk or use batch/WS)
-- [ ] Gemini function calling through a tool registry → the same services; Pydantic-validated args; permission checks
-- [ ] AI action drafts table plus a confirmation state machine (`proposed → awaiting_confirmation → confirmed/cancelled`)
-- [ ] Sarvam TTS (`POST /text-to-speech`, `bulbul:v4-flash`, ≤2,500 chars, base64 audio)
-- [ ] Indian number and relative-date normaliser (lakh/crore, Hindi and Marathi numerals, "kal", "पिछले महीने"), with unit tests
-- [ ] Entity matching (fuzzy client, event and vendor names plus nicknames)
-- [ ] Push-to-talk AI workspace, floating mic, text fallback, editable previews
-- [ ] Receipt scanning (Gemini multimodal) → draft, review, file-hash duplicate check, private storage
-- [ ] Prompt-injection defences: documents and transcripts are treated as data, a tool allow-list, and no write without confirmation
+### Phase 2 — AI voice assistant
+Backend (`backend/app/ai/`, routes under `/api/v1/ai`):
+- [x] Provider facts verified 2026-12-04: Gemini `generateContent` (functionDeclarations, functionCall/functionResponse with ids, `thoughtSignature` replayed verbatim, `thinkingLevel`, `responseJsonSchema`, `usageMetadata`); Sarvam STT multipart (`saaras:v4`, `mode`, `language_code=unknown`, `keyterms`, 30 s sync limit); Sarvam TTS (`bulbul:v4-flash`, ≤2,500 chars, base64 audio). All model ids and prices come from env.
+- [x] Indian language layer: amounts in words and digits (hazaar/lakh/crore, dedh/dhai/sava/saadhe/paune, Devanagari Hindi and Marathi numerals, 25k/2.5L/1.2 cr), relative dates (kal/काल/parso/udya/weekdays), whole-utterance yes/no in en/hi/mr, cross-script phonetic name matching with schwa deletion
+- [x] Tool registry: 22 tools wrapping existing services; Pydantic-validated args; per-role tool lists and permission checks; read tools return deterministic figures plus cards; `navigate` builds allow-listed in-app paths server-side
+- [x] Drafts: every write is a versioned draft. Only the user confirms, either through the UI with `(id, version)` or with a whole-utterance "yes" that the server binds to the exact drafts it showed. Any edit invalidates a pending "yes". Posting goes through `transactions.create` / `reverse` / `correct` with idempotency key `ai-{id}-v{version}` and an `ai_confirm` audit log
+- [x] Safeguards: open-bill question (a payment against a bill is never a second expense), FIFO auto-allocation, advances kept as liabilities/assets, duplicate detection, ambiguous names asked rather than guessed, role phrases ("decoration wale") resolved through the event's vendors
+- [x] Gemini orchestrator with conversation summary folding, plus offline rule-based "basic mode" used when no key is set or Gemini fails (labelled in the UI). Manual accounting never depends on AI
+- [x] Sarvam STT (long recordings split at quiet points into ≤28 s chunks) and TTS; raw audio not stored by default (`STORE_VOICE_RECORDINGS=false`)
+- [x] Receipt scanning: type sniffing, SHA-256 dedupe, extraction schema, uncertain-field and GSTIN checks, draft that is never auto-posted, original attached to the saved entry; local storage refused in production
+- [x] Usage tracking: STT seconds, TTS chars, tokens, latency, failures, saved actions, estimated cost in integer micro-rupees from configurable prices; per-user AI rate limit; conversation retention
+- [x] Tests: 66 language unit tests plus 29 API tests (mocked providers), all 27 Phase 1 tests still pass (122 total)
+
+Frontend:
+- [x] Typed client (`api.ai.*`), `AssistantProvider` mounted once in the app layout (state survives navigation; event page id passed as context)
+- [x] Floating mic on every page (one tap opens and starts listening) and a non-modal drawer that sits beside the page; "AI Assistant" sidebar item and `/assistant` page with history and today's review
+- [x] Push-to-talk 16 kHz WAV capture (AudioWorklet, ScriptProcessor fallback) with live waveform; idle/listening/thinking/speaking states; mic permission, no-mic and insecure-context errors explained
+- [x] Hands-free mode: energy VAD with adaptive noise floor and pre-roll, end-of-turn on silence, browser echo cancellation, mic gated off while thinking, barge-in only on clearly louder speech while speaking, post-playback guard, numbered turns so stale replies are never spoken, AbortController on cancel
+- [x] Review cards: per-draft edit/confirm/discard, Confirm all, blocking questions with candidate chips, uncertain fields highlighted, settlement preview, saved result links
+- [x] Modes: Ask, Daily update, Day review; suggestions; language selector (auto/en/hi/mr); voice replies toggle
+- [x] Scan bill dialog (file or camera), duplicate warning, view original; attachment shown in transaction detail
+- [x] Settings → AI usage (owner): status, sessions, turns, cost, latency, per-service table, daily cost, configured prices
+- [x] Transactions page reads `event_id`, `category_id`, `tab`, `q` from the URL; reports page follows `?tab=`
+- [x] hi/mr localisation through dictionaries: every screen, form, report, alert and the assistant (~870 keys, en/hi/mr key sets checked equal). Draft questions are rendered from structured `params` on each issue, so they follow the UI language; the English `message` stays for the model. Not localised: CSV headers, backend error texts, data names, `formatDate` output
+- [x] Devanagari readability: the letter-spaced mono labels drop their tracking in Hindi and Marathi
+- [x] Reports `download=1` auto-export (type-checked; not exercised in a browser)
+- [x] Browser walkthrough (headless Chrome, en/hi/mr, basic mode): floating mic → drawer, daily narration → drafts, edit, confirm all, figures question, "usme" follow-up, navigation to filtered transactions, assistant page, AI usage tab, scan dialog. No console errors
+
+Not tested against live services (no keys in this environment). Every provider test uses mocks and is labelled MOCKED:
+- Sarvam STT and TTS, Gemini chat/function calling, and Gemini vision receipts have never been called with real credentials. Real-world accuracy on Hinglish and Marathi audio is unmeasured.
+- Supabase Storage backend for documents (code path exists, untested).
+- Browser audio was checked for build and type safety only; capture, VAD thresholds and echo behaviour need a real microphone test on Chrome, Safari (iOS) and Android.
+- Not implemented: Sarvam realtime streaming STT/TTS over WebSocket (would need a backend proxy). Live partial transcripts are therefore not shown; the full transcript appears after each turn.
 
 ### Phase 3 — Business automation
 - [ ] Quotations → invoices → events conversion, numbering, PDF, credit notes, native share
@@ -118,7 +142,8 @@ Acceptance (Phase 1):
 - [ ] Calendar and task management (month calendar and per-event checklist done in Phase 1; reminders and a cross-event task board remain)
 
 ### Phase 4 — Advanced
-- [ ] Continuous voice mode (VAD, barge-in, echo protection, stale-response cancellation)
+- [x] Continuous voice mode (delivered in Phase 2 as hands-free mode)
+- [ ] Streaming STT/TTS over Sarvam WebSockets via a backend proxy
 - [ ] Inventory, equipment bookings, staff scheduling conflicts, templates
 - [ ] AI business insights (facts / forecasts / suggestions clearly labelled), daily summary with TTS
 - [ ] Optional integrations

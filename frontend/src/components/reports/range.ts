@@ -1,3 +1,4 @@
+import { fmt, type T } from "@/i18n/dict";
 import { todayISO } from "@/lib/format";
 
 export type RangeKey = "month" | "last_month" | "fy" | "last_fy" | "custom";
@@ -32,7 +33,9 @@ export function resolveRange(key: RangeKey, fyStartMonth: number, custom: { from
   return custom;
 }
 
-export function fyLabel(from: string): string {
+/** "FY 2025-26". Pass `t` (from useSession) to get it in the current language. */
+export function fyLabel(from: string, t?: T): string {
   const y = Number(from.slice(0, 4));
-  return `FY ${y}-${String(y + 1).slice(-2)}`;
+  const span = `${y}-${String(y + 1).slice(-2)}`;
+  return t ? fmt(t("range.fy"), { y: span }) : `FY ${span}`;
 }

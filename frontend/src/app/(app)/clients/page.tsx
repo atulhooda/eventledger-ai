@@ -65,16 +65,16 @@ export default function ClientsPage() {
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <div className="relative w-full max-w-sm">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
-          <Input className="pl-10" placeholder="Search name, phone, nickname…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Input className="pl-10" placeholder={t("common.searchParty")} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <Pills
           value={filter}
           onChange={setFilter}
           options={[
             { value: "all", label: t("action.all") },
-            { value: "owes", label: "Owes you", count: filter === "archived" ? undefined : all.filter((c) => c.receivable_paise > 0).length },
-            { value: "advance", label: "Advance held", count: filter === "archived" ? undefined : all.filter((c) => c.advance_paise > 0).length },
-            { value: "archived", label: "Archived" },
+            { value: "owes", label: t("clients.owes"), count: filter === "archived" ? undefined : all.filter((c) => c.receivable_paise > 0).length },
+            { value: "advance", label: t("clients.advanceHeld"), count: filter === "archived" ? undefined : all.filter((c) => c.advance_paise > 0).length },
+            { value: "archived", label: t("common.archived") },
           ]}
         />
       </div>
@@ -84,20 +84,20 @@ export default function ClientsPage() {
       {list.data &&
         (rows.length === 0 ? (
           <EmptyState
-            title={q || filter !== "all" ? "No clients match" : "No clients yet"}
-            sub="Add the people and companies you organise events for."
+            title={q || filter !== "all" ? t("clients.noMatch") : t("clients.empty")}
+            sub={t("clients.emptySub")}
             action={<Button onClick={() => entry.openParty("client")}>{t("action.addClient")}</Button>}
           />
         ) : (
           <Table
             head={
               <>
-                <Th>Client</Th>
-                <Th>Phone</Th>
-                <Th right>Events</Th>
-                <Th right>Total business</Th>
+                <Th>{t("common.client")}</Th>
+                <Th>{t("common.phone")}</Th>
+                <Th right>{t("common.events")}</Th>
+                <Th right>{t("clients.totalBusiness")}</Th>
                 <Th right>{t("money.toReceive")}</Th>
-                <Th right>Advance held</Th>
+                <Th right>{t("clients.advanceHeld")}</Th>
               </>
             }
           >
@@ -107,7 +107,7 @@ export default function ClientsPage() {
                   <Link href={`/clients/${c.id}`} className="font-semibold text-ink hover:text-brand">
                     {c.name}
                   </Link>
-                  {!c.is_active && <Badge className="ml-2">Archived</Badge>}
+                  {!c.is_active && <Badge className="ml-2">{t("common.archived")}</Badge>}
                   <div className="text-[13.5px] text-muted">{[c.company, c.city].filter(Boolean).join(" · ") || "—"}</div>
                 </Td>
                 <Td>

@@ -7,13 +7,13 @@ import { Button, Field, Input, Label, Segmented } from "@/components/ui";
 import { Logo } from "@/components/shell/Logo";
 
 const DEMO_USERS = [
-  { id: "00000000-0000-4000-8000-000000000001", name: "Aarav Kulkarni", role: "Owner" },
-  { id: "00000000-0000-4000-8000-000000000002", name: "Priya Nair", role: "Manager" },
-  { id: "00000000-0000-4000-8000-000000000003", name: "CA Vikram Rao", role: "Accountant" },
-];
+  { id: "00000000-0000-4000-8000-000000000001", name: "Aarav Kulkarni", role: "owner" },
+  { id: "00000000-0000-4000-8000-000000000002", name: "Priya Nair", role: "manager" },
+  { id: "00000000-0000-4000-8000-000000000003", name: "CA Vikram Rao", role: "accountant" },
+] as const;
 
 export default function LoginPage() {
-  const { ready, token, signInDev } = useSession();
+  const { ready, token, signInDev, t } = useSession();
   const router = useRouter();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
@@ -36,9 +36,9 @@ export default function LoginPage() {
           ? await sb.auth.signInWithPassword({ email, password })
           : await sb.auth.signUp({ email, password });
       if (res.error) throw res.error;
-      if (mode === "signup" && !res.data.session) setMsg({ tone: "pos", text: "Check your email to confirm your account." });
+      if (mode === "signup" && !res.data.session) setMsg({ tone: "pos", text: t("login.checkEmail") });
     } catch (e) {
-      setMsg({ tone: "neg", text: e instanceof Error ? e.message : "Sign-in failed" });
+      setMsg({ tone: "neg", text: e instanceof Error ? e.message : t("login.failed") });
     } finally {
       setBusy(false);
     }
@@ -49,7 +49,7 @@ export default function LoginPage() {
     setMsg(null);
     const { error } = await getSupabase().auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin } });
     setBusy(false);
-    setMsg(error ? { tone: "neg", text: error.message } : { tone: "pos", text: "We sent you a sign-in link." });
+    setMsg(error ? { tone: "neg", text: error.message } : { tone: "pos", text: t("login.linkSent") });
   }
 
   return (
@@ -58,19 +58,19 @@ export default function LoginPage() {
         <Logo />
         <div>
           <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.24em] text-[#8a8a8a]">
-            <span className="size-1.5 rounded-full bg-pos" /> Event accounts
+            <span className="size-1.5 rounded-full bg-pos" /> {t("login.eyebrow")}
           </div>
           <h1 className="mt-4 text-[56px] font-extrabold leading-[1] tracking-[-0.04em]">
-            Every rupee,
+            {t("login.hero1")}
             <br />
-            every event<span className="text-brand">.</span>
+            {t("login.hero2")}<span className="text-brand">.</span>
           </h1>
           <p className="mt-5 max-w-md text-[17px] text-[#b5b5b5]">
-            Expenses, client payments, vendor bills and event profit — as easy as sending a WhatsApp message.
+            {t("login.tagline")}
           </p>
         </div>
         <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.24em] text-[#8a8a8a]">
-          <span className="size-1.5 rounded-full bg-brand" /> Powered by Engageo
+          <span className="size-1.5 rounded-full bg-brand" /> {t("nav.poweredBy")}
         </div>
       </div>
 
@@ -81,16 +81,15 @@ export default function LoginPage() {
               <Logo />
             </div>
           </div>
-          <Label dot="brand">Sign in</Label>
+          <Label dot="brand">{t("login.signIn")}</Label>
           <h2 className="mt-3 text-[40px] font-extrabold tracking-[-0.035em]">
-            Welcome back<span className="text-brand">.</span>
+            {t("login.welcome")}<span className="text-brand">.</span>
           </h2>
 
           {AUTH_MODE === "dev" ? (
             <div className="mt-8 space-y-4">
               <div className="rounded-2xl border border-warn/40 bg-warn-soft px-4 py-3 text-[14px] text-warn">
-                <b>Development sign-in (mock).</b> Real sign-in uses Supabase — set AUTH_MODE=supabase on both apps. This
-                mode is refused in production.
+                <b>{t("login.devTitle")}</b> {t("login.devBody")}
               </div>
               <div className="space-y-2">
                 {DEMO_USERS.map((u) => (
@@ -101,17 +100,19 @@ export default function LoginPage() {
                   >
                     <span>
                       <span className="block text-[16px] font-semibold">{u.name}</span>
-                      <span className="block text-[13.5px] text-muted">Demo business · {u.role}</span>
+                      <span className="block text-[13.5px] text-muted">
+                        {t("login.demoBusiness")} · {t(`role.${u.role}`)}
+                      </span>
                     </span>
-                    <span className="font-mono text-[11.5px] uppercase tracking-[0.2em] text-brand">Continue →</span>
+                    <span className="font-mono text-[11.5px] uppercase tracking-[0.2em] text-brand">{t("login.continue")}</span>
                   </button>
                 ))}
               </div>
-              <Field label="Or a user ID" hint="Any user that exists in the dev database">
+              <Field label={t("login.orUserId")} hint={t("login.userIdHint")}>
                 <div className="flex gap-2">
                   <Input value={customId} onChange={(e) => setCustomId(e.target.value.trim())} placeholder="uuid" />
                   <Button variant="dark" disabled={!/^[0-9a-f-]{36}$/i.test(customId)} onClick={() => signInDev(customId)}>
-                    Go
+                    {t("login.go")}
                   </Button>
                 </div>
               </Field>
@@ -128,14 +129,14 @@ export default function LoginPage() {
                 value={mode}
                 onChange={setMode}
                 options={[
-                  { value: "signin", label: "Sign in" },
-                  { value: "signup", label: "Create account" },
+                  { value: "signin", label: t("login.signIn") },
+                  { value: "signup", label: t("login.createAccount") },
                 ]}
               />
-              <Field label="Email">
+              <Field label={t("common.email")}>
                 <Input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
               </Field>
-              <Field label="Password">
+              <Field label={t("login.password")}>
                 <Input
                   type="password"
                   autoComplete={mode === "signin" ? "current-password" : "new-password"}
@@ -146,10 +147,10 @@ export default function LoginPage() {
                 />
               </Field>
               <Button type="submit" size="lg" className="w-full" loading={busy}>
-                {mode === "signin" ? "Sign in" : "Create account"}
+                {mode === "signin" ? t("login.signIn") : t("login.createAccount")}
               </Button>
               <Button type="button" variant="ghost" className="w-full" disabled={!email || busy} onClick={() => void magicLink()}>
-                Email me a sign-in link instead
+                {t("login.magicLink")}
               </Button>
             </form>
           )}

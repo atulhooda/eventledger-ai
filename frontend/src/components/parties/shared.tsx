@@ -4,18 +4,23 @@ import { Download, Printer, Star } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { downloadCSV, rupees } from "@/lib/csv";
+import { fmt, type T } from "@/i18n/dict";
 import { cn, formatDate, formatINR, titleCase } from "@/lib/format";
-import type { Statement } from "@/lib/types";
+import { useSession } from "@/lib/session";
+import { VENDOR_CATEGORIES, type Statement, type VendorCategory } from "@/lib/types";
 import { Button, Card, EmptyState, Label, Money } from "@/components/ui";
 
-export function vendorCategoryLabel(c: string): string {
+/** Pass `t` for the current language; without it the English label is returned (used for CSV). */
+export function vendorCategoryLabel(c: string, t?: T): string {
+  if (t && (VENDOR_CATEGORIES as readonly string[]).includes(c)) return t(`vendorCat.${c as VendorCategory}`);
   return c === "dj_sound" ? "DJ / Sound" : titleCase(c);
 }
 
 export function Stars({ rating }: { rating: number | null }) {
+  const { t } = useSession();
   if (!rating) return <span className="text-faint">—</span>;
   return (
-    <span className="inline-flex items-center gap-0.5" aria-label={`${rating} of 5`}>
+    <span className="inline-flex items-center gap-0.5" aria-label={fmt(t("st.stars"), { n: rating })}>
       {[1, 2, 3, 4, 5].map((i) => (
         <Star key={i} className={cn("size-3.5", i <= rating ? "fill-warn text-warn" : "text-line-strong")} />
       ))}
@@ -41,20 +46,24 @@ export function maskAccount(n: string | null): string | null {
 
 /** Party statement with running balance. `side` decides the plain-language meaning of the balance. */
 export function StatementCard({ st, side }: { st: Statement; side: "client" | "vendor" }) {
+  const { t } = useSession();
   const isClient = side === "client";
+  // CSV headers stay in English (spreadsheets / accountants); on-screen labels are translated.
   const chargedLabel = isClient ? "Billed / refunded" : "Billed to you";
   const settledLabel = isClient ? "Received" : "Paid";
+  const chargedText = t(isClient ? "st.chargedClient" : "st.chargedVendor");
+  const settledText = t(isClient ? "common.received" : "common.paid");
   const bal = st.balance_paise;
   const balText =
     bal === 0
-      ? "All settled — nothing pending either way."
+      ? t("st.settled")
       : isClient
         ? bal > 0
-          ? `${st.party_name} owes you ${formatINR(bal)}.`
-          : `You are holding ${formatINR(-bal)} as their advance.`
+          ? fmt(t("st.clientOwes"), { name: st.party_name, amt: formatINR(bal) })
+          : fmt(t("st.holdingAdvance"), { amt: formatINR(-bal) })
         : bal > 0
-          ? `You owe ${st.party_name} ${formatINR(bal)}.`
-          : `${st.party_name} holds ${formatINR(-bal)} of your advance.`;
+          ? fmt(t("st.youOwe"), { name: st.party_name, amt: formatINR(bal) })
+          : fmt(t("st.vendorHolds"), { name: st.party_name, amt: formatINR(-bal) });
 
   function exportCSV() {
     downloadCSV(
@@ -68,7 +77,7 @@ export function StatementCard({ st, side }: { st: Statement; side: "client" | "v
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-6">
         <div>
-          <Label>Statement</Label>
+          <Label>{t("st.title")}</Label>
           <div className={cn("mt-2 text-[15.5px] font-semibold", bal > 0 ? (isClient ? "text-pos" : "text-neg") : "text-ink")}>{balText}</div>
         </div>
         <div className="no-print flex gap-2">
@@ -76,24 +85,24 @@ export function StatementCard({ st, side }: { st: Statement; side: "client" | "v
             <Download className="size-4" /> CSV
           </Button>
           <Button size="sm" variant="secondary" onClick={() => window.print()}>
-            <Printer className="size-4" /> Print
+            <Printer className="size-4" /> {t("action.print")}
           </Button>
         </div>
       </div>
       {st.rows.length === 0 ? (
         <div className="p-6">
-          <EmptyState title="No entries yet" sub={isClient ? "Bills and payments for this client will show here." : "Bills and payments for this vendor will show here."} />
+          <EmptyState title={t("common.noEntriesYet")} sub={t(isClient ? "st.emptyClient" : "st.emptyVendor")} />
         </div>
       ) : (
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-[14.5px]">
             <thead className="bg-card-soft">
               <tr className="border-y border-line text-left font-mono text-[11.5px] uppercase tracking-[0.2em] text-muted">
-                <th className="px-6 py-3 font-medium">Date</th>
-                <th className="px-4 py-3 font-medium">Description</th>
-                <th className="px-4 py-3 text-right font-medium">{chargedLabel}</th>
-                <th className="px-4 py-3 text-right font-medium">{settledLabel}</th>
-                <th className="px-6 py-3 text-right font-medium">Balance</th>
+                <th className="px-6 py-3 font-medium">{t("common.date")}</th>
+                <th className="px-4 py-3 font-medium">{t("common.description")}</th>
+                <th className="px-4 py-3 text-right font-medium">{chargedText}</th>
+                <th className="px-4 py-3 text-right font-medium">{settledText}</th>
+                <th className="px-6 py-3 text-right font-medium">{t("common.balance")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -117,7 +126,7 @@ export function StatementCard({ st, side }: { st: Statement; side: "client" | "v
             <tfoot className="bg-card-soft">
               <tr className="border-t border-line font-semibold">
                 <td className="px-6 py-3" colSpan={2}>
-                  Total
+                  {t("common.total")}
                 </td>
                 <td className="px-4 py-3 text-right">
                   <Money paise={st.total_charged_paise} />
@@ -132,9 +141,7 @@ export function StatementCard({ st, side }: { st: Statement; side: "client" | "v
             </tfoot>
           </table>
           <p className="px-6 py-3 text-[13px] text-muted">
-            {isClient
-              ? "A positive balance means the client owes you; a negative balance is advance money you are holding for them."
-              : "A positive balance means you owe the vendor; a negative balance is advance you have already given them."}
+            {t(isClient ? "st.noteClient" : "st.noteVendor")}
           </p>
         </div>
       )}

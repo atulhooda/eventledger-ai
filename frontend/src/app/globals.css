@@ -118,3 +118,10 @@ input[type="number"]::-webkit-outer-spin-button {
     background: white;
   }
 }
+
+/* Letter-spaced mono eyebrows are the Engageo signature in Latin script, but tracking pulls
+   Devanagari syllables apart (matras detach). Hindi and Marathi keep the size and colour
+   with normal spacing. */
+html:is([lang="hi"], [lang="mr"]) [class*="tracking-[0."] {
+  letter-spacing: 0.01em;
+}

@@ -411,3 +411,186 @@ export interface AccountSum {
   credit_paise: number;
   balance_paise: number;
 }
+
+// ---------------------------------------------------------------- AI assistant (Phase 2)
+
+export type AiMode = "chat" | "daily" | "review";
+export type AiLanguage = "auto" | Lang;
+
+export interface AiStatus {
+  llm: "gemini" | "offline";
+  llm_model: string;
+  speech: boolean;
+  stt_model: string;
+  tts_model: string;
+  receipts: boolean;
+  max_audio_seconds: number;
+  store_voice_recordings: boolean;
+  tools: string[];
+}
+
+export interface AiCandidate {
+  id: string;
+  name: string;
+  detail?: string | null;
+}
+
+export interface AiIssue {
+  field: string;
+  code: string;
+  message: string;
+  blocking: boolean;
+  candidates?: AiCandidate[];
+  /** Values for rendering `message` in the UI language. */
+  params?: Record<string, string>;
+}
+
+export type AiDraftKind =
+  | "transaction"
+  | "event_create"
+  | "event_update"
+  | "budget"
+  | "client_create"
+  | "vendor_create"
+  | "correction";
+export type AiDraftStatus = "needs_info" | "ready" | "confirmed" | "cancelled" | "failed";
+
+export interface AiDraft {
+  id: string;
+  kind: AiDraftKind;
+  status: AiDraftStatus;
+  version: number;
+  source: string;
+  batch_id: string | null;
+  document_id: string | null;
+  title: string;
+  payload: Record<string, unknown>;
+  names: Partial<Record<"event" | "client" | "vendor" | "category" | "account" | "to_account", string>>;
+  issues: AiIssue[];
+  result: Record<string, unknown> | null;
+  error: string | null;
+  created_at: string | null;
+}
+
+export interface AiOutcome {
+  id: string;
+  status: "saved" | "already_saved" | "stale" | "needs_info" | "failed" | "not_found" | AiDraftStatus;
+  saved: boolean;
+  kind?: string;
+  message?: string;
+  result?: Record<string, unknown>;
+}
+
+export type AiCard =
+  | { type: "stats"; title: string; items: { label: string; value_paise: number }[]; link?: string }
+  | { type: "bars"; title: string; items: { label: string; value_paise: number }[]; link?: string }
+  | { type: "table"; title: string; columns: string[]; rows: (string | number)[][]; links?: (string | null)[] }
+  | { type: "review"; title: string; data: AiDailyReview };
+
+export interface AiAction {
+  type: "navigate";
+  path: string;
+  label: string;
+}
+
+export interface AiMessagePayload {
+  source?: "text" | "voice";
+  stt?: { language_code?: string; audio_ms?: number; latency_ms?: number };
+  language?: string;
+  provider?: string;
+  fallback?: boolean;
+  cards?: AiCard[];
+  actions?: AiAction[];
+  drafts?: AiDraft[];
+  awaiting?: { id: string; version: number }[];
+  outcomes?: AiOutcome[];
+  confirmed_by?: string;
+  mode?: AiMode;
+}
+
+export interface AiMessage {
+  id: string;
+  seq: number;
+  role: "user" | "assistant";
+  text: string;
+  payload: AiMessagePayload;
+  created_at: string | null;
+}
+
+export interface AiConversation {
+  id: string;
+  mode: AiMode;
+  title: string | null;
+  messages: AiMessage[];
+  open_drafts: AiDraft[];
+  awaiting?: { id: string; version: number }[];
+}
+
+export interface AiConversationListItem {
+  id: string;
+  mode: AiMode;
+  title: string | null;
+  updated_at: string;
+}
+
+export interface AiTurn {
+  conversation_id: string;
+  user_message: AiMessage;
+  message: AiMessage;
+  open_drafts: AiDraft[];
+  awaiting: { id: string; version: number }[];
+  transcript?: string;
+}
+
+export interface AiConfirmResult {
+  outcomes: AiOutcome[];
+  saved: number;
+  drafts: AiDraft[];
+}
+
+export interface AiDailyReview {
+  date: string;
+  income: { count: number; total_paise: number; total: string };
+  expenses: { count: number; total_paise: number; total: string };
+  payments_received: { count: number; total_paise: number; total: string };
+  payments_made: { count: number; total_paise: number; total: string };
+  to_receive_this_week: { count: number; total_paise: number; total: string };
+  to_pay_this_week: { count: number; total_paise: number; total: string };
+  upcoming_events: { name: string; id: string; date: string }[];
+  budget_warnings: { event: string; id: string; alert: string; used: string }[];
+  draft_entries: number;
+  pending_ai_drafts: number;
+}
+
+export interface AiReceiptResult {
+  document: { id: string; filename: string; duplicate: boolean; content_type: string };
+  extracted: Record<string, unknown>;
+  draft: AiDraft;
+}
+
+export interface AiUsageOp {
+  provider: string;
+  operation: string;
+  requests: number;
+  failed: number;
+  audio_seconds: number;
+  chars: number;
+  input_tokens: number;
+  output_tokens: number;
+  avg_latency_ms: number;
+  cost_micro_inr: number;
+}
+
+export interface AiUsage {
+  date_from: string;
+  date_to: string;
+  voice_sessions: number;
+  turns: number;
+  avg_turn_latency_ms: number;
+  actions_saved: number;
+  actions_failed: number;
+  estimated_cost_micro_inr: number;
+  operations: AiUsageOp[];
+  daily: { date: string; cost_micro_inr: number; requests: number }[];
+  pricing: Record<string, string>;
+}

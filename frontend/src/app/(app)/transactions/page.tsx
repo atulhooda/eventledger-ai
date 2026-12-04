@@ -6,7 +6,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { downloadCSV, rupees } from "@/lib/csv";
-import { formatINR, titleCase } from "@/lib/format";
+import { fmt } from "@/i18n/dict";
+import { formatINR } from "@/lib/format";
 import { useLookups } from "@/lib/queries";
 import { useSession } from "@/lib/session";
 import type { TxnKind } from "@/lib/types";
@@ -25,6 +26,18 @@ const TAB_KINDS: Record<Tab, TxnKind[] | undefined> = {
   draft: undefined,
 };
 const PAGE = 50;
+/** URL `tab` values (used by links and the assistant's navigate tool) → page tabs. */
+const URL_TAB: Record<string, Tab> = {
+  all: "all",
+  expenses: "out",
+  out: "out",
+  income: "in",
+  in: "in",
+  payments: "payments",
+  transfers: "transfer",
+  transfer: "transfer",
+  draft: "draft",
+};
 
 function TransactionsInner() {
   const { t, orgId } = useSession();
@@ -33,11 +46,11 @@ function TransactionsInner() {
   const params = useSearchParams();
   const router = useRouter();
   const path = usePathname();
-  const [tab, setTab] = useState<Tab>("all");
-  const [search, setSearch] = useState("");
-  const [q, setQ] = useState("");
+  const [tab, setTab] = useState<Tab>(URL_TAB[params.get("tab") ?? ""] ?? "all");
+  const [search, setSearch] = useState(params.get("q") ?? "");
+  const [q, setQ] = useState(params.get("q") ?? "");
   const [eventId, setEventId] = useState(params.get("event_id") ?? "");
-  const [categoryId, setCategoryId] = useState("");
+  const [categoryId, setCategoryId] = useState(params.get("category_id") ?? "");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [limit, setLimit] = useState(PAGE);
@@ -113,7 +126,7 @@ function TransactionsInner() {
           <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
           <Input
             className="pl-10"
-            placeholder="Search vendor, client, event, note…"
+            placeholder={t("txns.search")}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -130,34 +143,34 @@ function TransactionsInner() {
           options={[
             { value: "all", label: t("action.all") },
             { value: "out", label: t("money.expenses") },
-            { value: "in", label: "Income" },
-            { value: "payments", label: "Payments" },
-            { value: "transfer", label: "Transfers" },
-            { value: "draft", label: "Drafts" },
+            { value: "in", label: t("rep.income") },
+            { value: "payments", label: t("txns.tab.payments") },
+            { value: "transfer", label: t("txns.tab.transfers") },
+            { value: "draft", label: t("txns.tab.drafts") },
           ]}
         />
       </div>
       <div className="mb-6 flex flex-wrap items-center gap-3">
-        <Select className="h-9 w-52" value={eventId} onChange={(e) => setEventId(e.target.value)} aria-label="Event">
-          <option value="">All events</option>
+        <Select className="h-9 w-52" value={eventId} onChange={(e) => setEventId(e.target.value)} aria-label={t("common.event")}>
+          <option value="">{t("common.allEvents")}</option>
           {L.events.map((e) => (
             <option key={e.id} value={e.id}>{e.name}</option>
           ))}
         </Select>
-        <Select className="h-9 w-48" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} aria-label="Category">
-          <option value="">All categories</option>
+        <Select className="h-9 w-48" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} aria-label={t("common.category")}>
+          <option value="">{t("txns.allCategories")}</option>
           {L.categories.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.name} ({titleCase(c.kind)})
+              {c.name} ({t(`kind.${c.kind}`)})
             </option>
           ))}
         </Select>
-        <Input type="date" className="h-9 w-40" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
+        <Input type="date" className="h-9 w-40" value={from} onChange={(e) => setFrom(e.target.value)} aria-label={t("common.from")} />
         <span className="text-muted">→</span>
-        <Input type="date" className="h-9 w-40" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="To" />
+        <Input type="date" className="h-9 w-40" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label={t("common.to")} />
         {(eventId || categoryId || from || to) && (
           <button className="text-[14px] font-semibold text-brand" onClick={() => { setEventId(""); setCategoryId(""); setFrom(""); setTo(""); }}>
-            Clear filters
+            {t("txns.clearFilters")}
           </button>
         )}
       </div>
@@ -167,14 +180,14 @@ function TransactionsInner() {
       {list.data && (
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between border-b border-line bg-card-soft px-6 py-3 font-mono text-[11.5px] uppercase tracking-[0.2em] text-muted">
-            <span>{list.data.total} entries</span>
-            <span className="num">Total {formatINR(list.data.sum_paise)}</span>
+            <span>{fmt(t("txns.entries"), { n: list.data.total })}</span>
+            <span className="num">{fmt(t("txns.total"), { amt: formatINR(list.data.sum_paise) })}</span>
           </div>
           {list.data.items.length === 0 ? (
             <div className="p-6">
               <EmptyState
-                title={q || eventId || categoryId || from || to || tab !== "all" ? "No entries match" : "No entries yet"}
-                sub="Record an expense, income or payment — it takes a few seconds."
+                title={q || eventId || categoryId || from || to || tab !== "all" ? t("txns.noMatch") : t("common.noEntriesYet")}
+                sub={t("txns.emptySub")}
                 action={<Button onClick={() => entry.openTxn("expense")}>{t("action.addExpense")}</Button>}
               />
             </div>
@@ -188,7 +201,7 @@ function TransactionsInner() {
           {list.data.total > list.data.items.length && (
             <div className="border-t border-line p-4 text-center">
               <Button variant="secondary" loading={list.isFetching} onClick={() => setLimit((l) => l + PAGE)}>
-                Show more
+                {t("txns.showMore")}
               </Button>
             </div>
           )}
@@ -202,7 +215,16 @@ function TransactionsInner() {
 export default function TransactionsPage() {
   return (
     <Suspense fallback={<Skeleton className="h-96" />}>
-      <TransactionsInner />
+      <Keyed />
     </Suspense>
   );
+}
+
+/** A new filter URL (e.g. from the assistant) starts the page fresh with those filters.
+ *  Opening or closing a transaction (`open`) keeps the current state. */
+function Keyed() {
+  const params = useSearchParams();
+  const p = new URLSearchParams(params.toString());
+  p.delete("open");
+  return <TransactionsInner key={p.toString()} />;
 }

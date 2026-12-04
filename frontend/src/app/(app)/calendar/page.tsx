@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { api } from "@/lib/api";
+import { fmt, type Key } from "@/i18n/dict";
 import { cn, formatDate, todayISO } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import type { EventItem } from "@/lib/types";
@@ -13,7 +14,8 @@ import { ACTIVE, PIPELINE, StatusBadge, statusChip } from "@/components/events/s
 
 type Filter = "all" | "active" | "pipeline";
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const monthKey = (m: number) => `month.${m}` as Key;
+const monthShortKey = (m: number) => `monthShort.${m}` as Key;
 
 /** All date maths on "YYYY-MM-DD" strings via UTC so the browser timezone never shifts a day. */
 const toUTC = (iso: string) => new Date(`${iso}T00:00:00Z`);
@@ -98,18 +100,18 @@ export default function CalendarPage() {
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={() => setMonth((p) => shiftMonth(p, -1))} aria-label="Previous month">
+          <Button variant="secondary" size="sm" onClick={() => setMonth((p) => shiftMonth(p, -1))} aria-label={t("cal.prev")}>
             <ChevronLeft className="size-4" />
           </Button>
           <div className="min-w-44 text-center text-[20px] font-extrabold tracking-tight">
-            {MONTHS[m - 1]} {y}
+            {t(monthKey(m))} {y}
           </div>
-          <Button variant="secondary" size="sm" onClick={() => setMonth((p) => shiftMonth(p, 1))} aria-label="Next month">
+          <Button variant="secondary" size="sm" onClick={() => setMonth((p) => shiftMonth(p, 1))} aria-label={t("cal.next")}>
             <ChevronRight className="size-4" />
           </Button>
           {month !== today.slice(0, 7) && (
             <Button variant="ghost" size="sm" onClick={() => setMonth(today.slice(0, 7))}>
-              Today
+              {t("period.today")}
             </Button>
           )}
         </div>
@@ -118,8 +120,8 @@ export default function CalendarPage() {
           onChange={setFilter}
           options={[
             { value: "all", label: t("action.all") },
-            { value: "active", label: "Confirmed & active" },
-            { value: "pipeline", label: "Pipeline" },
+            { value: "active", label: t("cal.activeFilter") },
+            { value: "pipeline", label: t("events.pipeline") },
           ]}
         />
       </div>
@@ -134,7 +136,7 @@ export default function CalendarPage() {
             <div className="grid grid-cols-7 border-b border-line bg-card-soft">
               {WEEKDAYS.map((d) => (
                 <div key={d} className="px-3 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-                  {d}
+                  {t(`weekday.${d.toLowerCase()}` as Key)}
                 </div>
               ))}
             </div>
@@ -182,7 +184,7 @@ export default function CalendarPage() {
                           </Link>
                         );
                       })}
-                      {evs.length > 3 && <div className="px-2 text-[12px] font-medium text-muted">+{evs.length - 3} more</div>}
+                      {evs.length > 3 && <div className="px-2 text-[12px] font-medium text-muted">{fmt(t("cal.more"), { n: evs.length - 3 })}</div>}
                     </div>
                   </div>
                 );
@@ -193,7 +195,7 @@ export default function CalendarPage() {
           {/* Mobile / list view */}
           <div className="md:hidden">
             {inMonth.length === 0 ? (
-              <EmptyState title="Nothing this month" sub="No events fall in this month for this filter." />
+              <EmptyState title={t("cal.nothing")} sub={t("cal.nothingSub")} />
             ) : (
               <Card className="divide-y divide-line">
                 {inMonth.map((e) => (
@@ -204,13 +206,13 @@ export default function CalendarPage() {
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-muted">
-            <Legend cls={statusChip("confirmed")} label="Confirmed / active" />
-            <Legend cls={statusChip("enquiry")} label="Pipeline" />
-            <Legend cls={statusChip("completed")} label="Completed" />
-            <Legend cls={statusChip("cancelled")} label="Cancelled" />
+            <Legend cls={statusChip("confirmed")} label={t("cal.legendActive")} />
+            <Legend cls={statusChip("enquiry")} label={t("events.pipeline")} />
+            <Legend cls={statusChip("completed")} label={t("eventStatus.completed")} />
+            <Legend cls={statusChip("cancelled")} label={t("eventStatus.cancelled")} />
             {undated > 0 && (
               <Link href="/events" className="ml-auto font-medium text-brand">
-                {undated} event{undated === 1 ? "" : "s"} without a date →
+                {fmt(t(undated === 1 ? "cal.undatedOne" : "cal.undatedMany"), { n: undated })}
               </Link>
             )}
           </div>
@@ -230,17 +232,18 @@ export default function CalendarPage() {
 }
 
 function MonthRow({ e }: { e: EventItem }) {
+  const { t } = useSession();
   const [s, end] = spanOf(e);
   return (
     <Link href={`/events/${e.id}`} className="flex items-center gap-4 px-5 py-4 hover:bg-card-soft">
       <div className="w-14 shrink-0 text-center">
-        <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">{MONTHS[Number(s.slice(5, 7)) - 1].slice(0, 3)}</div>
+        <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">{t(monthShortKey(Number(s.slice(5, 7))))}</div>
         <div className="text-[24px] font-extrabold leading-none num">{Number(s.slice(8))}</div>
       </div>
       <div className="min-w-0 flex-1">
         <div className="truncate text-[15.5px] font-semibold">{e.name}</div>
         <div className="truncate text-[13.5px] text-muted">
-          {[e.client_name, e.venue || e.city, end !== s ? `till ${formatDate(end)}` : null].filter(Boolean).join(" · ")}
+          {[e.client_name, e.venue || e.city, end !== s ? fmt(t("cal.till"), { date: formatDate(end) }) : null].filter(Boolean).join(" · ")}
         </div>
       </div>
       <StatusBadge status={e.status} />

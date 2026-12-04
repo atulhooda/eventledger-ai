@@ -6,7 +6,8 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
-import { formatCompact, formatDate, formatINR, pct, titleCase } from "@/lib/format";
+import { fmt, tEnum } from "@/i18n/dict";
+import { formatCompact, formatDate, formatINR, pct } from "@/lib/format";
 import { useCan, useSession } from "@/lib/session";
 import { EVENT_STATUSES, type EventStatus } from "@/lib/types";
 import { useEntry } from "@/components/forms/EntryProvider";
@@ -27,11 +28,11 @@ import {
 import { TxnRow } from "@/components/transactions/TxnRow";
 import { BudgetSection } from "@/components/events/BudgetEditor";
 import { TaskList } from "@/components/events/TaskList";
-import { STATUS_LABEL, StatusBadge } from "@/components/events/status";
+import { StatusBadge, statusLabel } from "@/components/events/status";
 
 export default function EventWorkspacePage() {
   const { id } = useParams<{ id: string }>();
-  const { orgId } = useSession();
+  const { orgId, t } = useSession();
   const can = useCan();
   const entry = useEntry();
   const router = useRouter();
@@ -49,21 +50,21 @@ export default function EventWorkspacePage() {
     mutationFn: (status: EventStatus) => api.patchEvent(id, { status }),
     onSuccess: async (ev) => {
       await Promise.all(["event", "events", "dashboard"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
-      toast(`Status: ${STATUS_LABEL[ev.status]}`);
+      toast(fmt(t("event.statusToast"), { status: statusLabel(t, ev.status) }));
     },
-    onError: (e) => toast(e instanceof Error ? e.message : "Could not change status", "neg"),
+    onError: (e) => toast(e instanceof Error ? e.message : t("event.couldNotChangeStatus"), "neg"),
   });
 
   const del = useMutation({
     mutationFn: () => api.deleteEvent(id),
     onSuccess: async () => {
       await Promise.all(["events", "dashboard"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
-      toast("Event deleted");
+      toast(t("event.deleted"));
       router.push("/events");
     },
     onError: (e) => {
       setConfirmDelete(false);
-      toast(e instanceof Error ? e.message : "Could not delete", "neg");
+      toast(e instanceof Error ? e.message : t("common.couldNotDelete"), "neg");
     },
   });
 
@@ -88,13 +89,13 @@ export default function EventWorkspacePage() {
   return (
     <div>
       <Link href="/events" className="mb-5 inline-flex items-center gap-1.5 text-[14px] font-medium text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> All events
+        <ArrowLeft className="size-4" /> {t("common.allEvents")}
       </Link>
 
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <Label dot="brand">
-            {titleCase(ev.event_type)} {ev.start_date && `· ${formatDate(ev.start_date, { year: true })}`}
+            {tEnum(t, "eventType", ev.event_type)} {ev.start_date && `· ${formatDate(ev.start_date, { year: true })}`}
           </Label>
           <h1 className="mt-3 text-[36px] font-extrabold leading-[1.05] tracking-[-0.035em] sm:text-[48px]">
             {ev.name}
@@ -107,7 +108,7 @@ export default function EventWorkspacePage() {
                 {ev.client_name}
               </Link>
             ) : (
-              <span>No client</span>
+              <span>{t("event.noClient")}</span>
             )}
             {(ev.venue || ev.city) && <span>· {[ev.venue, ev.city && !ev.venue?.toLowerCase().includes(ev.city.toLowerCase()) ? ev.city : null].filter(Boolean).join(", ")}</span>}
           </div>
@@ -120,18 +121,18 @@ export default function EventWorkspacePage() {
                 value={ev.status}
                 disabled={setStatus.isPending}
                 onChange={(e) => setStatus.mutate(e.target.value as EventStatus)}
-                aria-label="Event status"
+                aria-label={t("event.statusAria")}
               >
                 {EVENT_STATUSES.map((s) => (
                   <option key={s} value={s}>
-                    {STATUS_LABEL[s]}
+                    {statusLabel(t, s)}
                   </option>
                 ))}
               </Select>
               <Button variant="secondary" onClick={() => entry.editEvent(ev)}>
-                <Pencil className="size-4" /> Edit
+                <Pencil className="size-4" /> {t("action.edit")}
               </Button>
-              <Button variant="ghost" onClick={() => setConfirmDelete(true)} aria-label="Delete event">
+              <Button variant="ghost" onClick={() => setConfirmDelete(true)} aria-label={t("event.deleteAria")}>
                 <Trash2 className="size-4" />
               </Button>
             </>
@@ -141,65 +142,65 @@ export default function EventWorkspacePage() {
 
       <div className="mb-6 flex flex-wrap gap-2 no-print">
         <Button variant="secondary" onClick={() => entry.openTxn("expense", { event_id: ev.id })}>
-          <ArrowUpRight className="size-4" /> Add expense
+          <ArrowUpRight className="size-4" /> {t("action.addExpense")}
         </Button>
         <Button variant="secondary" onClick={() => entry.openTxn("payment_in", preset)}>
-          <Wallet className="size-4" /> Payment received
+          <Wallet className="size-4" /> {t("action.receivePayment")}
         </Button>
         <Button variant="secondary" onClick={() => entry.openTxn("income", preset)}>
-          <ArrowDownLeft className="size-4" /> Record income
+          <ArrowDownLeft className="size-4" /> {t("action.recordIncome")}
         </Button>
         <Button variant="secondary" onClick={() => entry.openTxn("payment_out", { event_id: ev.id })}>
-          <ArrowUpRight className="size-4" /> Pay vendor
+          <ArrowUpRight className="size-4" /> {t("action.makePayment")}
         </Button>
       </div>
 
       {/* Profit picture (from the books) */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <BigStat label="Contract value" value={ev.contract_value_paise} sub={`Expected profit ${formatCompact(f.expected_profit_paise)}`} />
-        <BigStat label="Revenue (billed)" value={f.revenue_paise} sub="Income booked to this event" />
+        <BigStat label={t("event.contractValue")} value={ev.contract_value_paise} sub={fmt(t("event.expectedProfitSub"), { amt: formatCompact(f.expected_profit_paise) })} />
+        <BigStat label={t("event.revenueBilled")} value={f.revenue_paise} sub={t("event.revenueBilledSub")} />
         <BigStat
-          label="Spent"
+          label={t("common.spent")}
           value={f.expenses_paise}
           sub={
             f.budget_paise > 0 ? (
               <span className="flex items-center gap-2">
-                of {formatCompact(f.budget_paise)} budget · {pct(f.budget_used_bp)}
-                {f.budget_alert === "over" && <Badge tone="neg">Over budget</Badge>}
-                {f.budget_alert === "warning" && <Badge tone="warn">Near budget</Badge>}
+                {fmt(t("event.spentOfBudget"), { budget: formatCompact(f.budget_paise), pct: pct(f.budget_used_bp) })}
+                {f.budget_alert === "over" && <Badge tone="neg">{t("common.overBudget")}</Badge>}
+                {f.budget_alert === "warning" && <Badge tone="warn">{t("common.nearBudget")}</Badge>}
               </span>
             ) : (
-              "No budget set"
+              t("common.noBudgetSet")
             )
           }
           footer={f.budget_paise > 0 ? <ProgressBar bp={f.budget_used_bp} alert={f.budget_alert} /> : undefined}
         />
         <BigStat
-          label={`Profit · margin ${pct(f.margin_bp)}`}
+          label={fmt(t("event.profitMargin"), { pct: pct(f.margin_bp) })}
           value={f.profit_paise}
           tone={f.profit_paise >= 0 ? "pos" : "neg"}
-          sub={f.revenue_paise === 0 ? "No revenue billed yet" : "Revenue − expenses"}
+          sub={f.revenue_paise === 0 ? t("event.noRevenue") : t("event.revMinusExp")}
         />
       </div>
 
       {/* Cash picture (separate from profit) */}
       <Card className="mt-4 grid divide-y divide-line sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x">
-        <CashCell label="Cash received" paise={f.cash_received_paise} tone="pos" sub="Money actually in from the client" />
+        <CashCell label={t("event.cashReceived")} paise={f.cash_received_paise} tone="pos" sub={t("event.cashReceivedSub")} />
         <CashCell
-          label="Still to come from client"
+          label={t("event.stillToCome")}
           paise={f.remaining_from_client_paise}
-          sub={f.receivable_paise > 0 ? `${formatINR(f.receivable_paise)} already billed` : "Contract value − received"}
+          sub={f.receivable_paise > 0 ? fmt(t("event.alreadyBilled"), { amt: formatINR(f.receivable_paise) }) : t("event.contractMinusReceived")}
         />
         <CashCell
-          label="Vendor bills unpaid"
+          label={t("event.vendorBillsUnpaid")}
           paise={f.payable_paise}
           tone={f.payable_paise > 0 ? "neg" : undefined}
-          sub={`${formatINR(f.cash_paid_paise)} paid out so far`}
+          sub={fmt(t("event.paidOutSoFar"), { amt: formatINR(f.cash_paid_paise) })}
         />
         <CashCell
-          label="Advances"
+          label={t("money.advances")}
           paise={f.client_advance_paise}
-          sub={`From client · ${formatINR(f.vendor_advance_paise)} given to vendors`}
+          sub={fmt(t("event.advancesSub"), { amt: formatINR(f.vendor_advance_paise) })}
         />
       </Card>
 
@@ -209,9 +210,9 @@ export default function EventWorkspacePage() {
 
           <Card className="overflow-hidden">
             <div className="flex items-center justify-between px-6 pt-6">
-              <Label>Money in & out for this event</Label>
+              <Label>{t("event.moneyInOut")}</Label>
               <Link href={`/transactions?event_id=${ev.id}`} className="text-[14px] font-semibold text-brand">
-                Open in Transactions →
+                {t("event.openInTxns")}
               </Link>
             </div>
             {txns.isLoading ? (
@@ -225,15 +226,15 @@ export default function EventWorkspacePage() {
             ) : !txns.data?.items.length ? (
               <div className="p-6">
                 <EmptyState
-                  title="No entries for this event yet"
-                  sub="Add the first expense or the client's advance."
-                  action={<Button onClick={() => entry.openTxn("expense", { event_id: ev.id })}>Add expense</Button>}
+                  title={t("event.noEntries")}
+                  sub={t("event.noEntriesSub")}
+                  action={<Button onClick={() => entry.openTxn("expense", { event_id: ev.id })}>{t("action.addExpense")}</Button>}
                 />
               </div>
             ) : (
               <ul className="mt-3 divide-y divide-line">
-                {txns.data.items.map((t) => (
-                  <TxnRow key={t.id} t={t} />
+                {txns.data.items.map((tx) => (
+                  <TxnRow key={tx.id} t={tx} />
                 ))}
               </ul>
             )}
@@ -243,17 +244,17 @@ export default function EventWorkspacePage() {
         <div className="space-y-6">
           <TaskList eventId={ev.id} tasks={ev.tasks} canEdit={can.manageEvents} />
           <Card className="p-6">
-            <Label>Details</Label>
+            <Label>{t("common.details")}</Label>
             <dl className="mt-4 divide-y divide-line text-[14.5px]">
               {(
                 [
-                  ["Client", ev.client_id && ev.client_name ? <Link key="c" className="text-brand" href={`/clients/${ev.client_id}`}>{ev.client_name}</Link> : "—"],
-                  ["Dates", ev.start_date ? `${formatDate(ev.start_date, { year: true })}${ev.end_date && ev.end_date !== ev.start_date ? ` → ${formatDate(ev.end_date, { year: true })}` : ""}` : "Not set"],
-                  ["Venue", ev.venue || "—"],
-                  ["City", ev.city || "—"],
-                  ["Guests", ev.guest_count ?? "—"],
-                  ["Type", titleCase(ev.event_type)],
-                  ["Also called", ev.aliases.length ? ev.aliases.join(", ") : "—"],
+                  [t("common.client"), ev.client_id && ev.client_name ? <Link key="c" className="text-brand" href={`/clients/${ev.client_id}`}>{ev.client_name}</Link> : "—"],
+                  [t("event.dates"), ev.start_date ? `${formatDate(ev.start_date, { year: true })}${ev.end_date && ev.end_date !== ev.start_date ? ` → ${formatDate(ev.end_date, { year: true })}` : ""}` : t("common.notSet")],
+                  [t("common.venue"), ev.venue || "—"],
+                  [t("common.city"), ev.city || "—"],
+                  [t("common.guests"), ev.guest_count ?? "—"],
+                  [t("common.type"), tEnum(t, "eventType", ev.event_type)],
+                  [t("event.alsoCalled"), ev.aliases.length ? ev.aliases.join(", ") : "—"],
                 ] as [string, React.ReactNode][]
               ).map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4 py-2.5">
@@ -272,21 +273,21 @@ export default function EventWorkspacePage() {
       <Dialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
-        title="Delete this event?"
-        description="Only events with no money entries can be deleted. Otherwise, mark it Cancelled."
+        title={t("event.deleteTitle")}
+        description={t("event.deleteDesc")}
         footer={
           <>
             <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
-              Keep it
+              {t("event.keep")}
             </Button>
             <Button variant="danger" loading={del.isPending} onClick={() => del.mutate()}>
-              Delete event
+              {t("event.deleteBtn")}
             </Button>
           </>
         }
       >
         <p className="text-[15px] text-ink-2">
-          “{ev.name}” and its checklist will be removed. This cannot be undone.
+          {fmt(t("event.deleteBody"), { name: ev.name })}
         </p>
       </Dialog>
     </div>

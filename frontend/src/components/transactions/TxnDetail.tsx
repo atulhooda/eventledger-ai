@@ -4,15 +4,19 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
-import { formatDate, formatINR, titleCase } from "@/lib/format";
+import { fmt, tEnum } from "@/i18n/dict";
+import { formatDate, formatINR } from "@/lib/format";
 import { useInvalidateFinancials } from "@/lib/queries";
 import { useCan, useSession } from "@/lib/session";
 import { useEntry } from "@/components/forms/EntryProvider";
 import { Badge, Button, Dialog, Field, Input, Label, Skeleton, useToast } from "@/components/ui";
-import { KIND_LABEL, direction, txnTitle } from "./TxnRow";
+import { direction, kindLabel, txnTitle } from "./TxnRow";
+import { openDocument } from "@/components/assistant/ReceiptScan";
+import { useAiT } from "@/i18n/ai";
+import { FileText } from "lucide-react";
 
 export function TxnDetail({ id, onClose }: { id: string | null; onClose: () => void }) {
-  const { advanced, orgId } = useSession();
+  const { advanced, orgId, t: tr } = useSession();
   const can = useCan();
   const entry = useEntry();
   const toast = useToast();
@@ -25,54 +29,60 @@ export function TxnDetail({ id, onClose }: { id: string | null; onClose: () => v
     queryFn: () => api.transactionJournal(id!),
     enabled: !!id && advanced,
   });
+  const docs = useQuery({
+    queryKey: ["transactions", orgId, "documents", id],
+    queryFn: () => api.ai.documentsForTxn(id!),
+    enabled: !!id,
+  });
+  const aiT = useAiT();
   const t = q.data;
 
   const reverse = useMutation({
     mutationFn: () => api.reverseTransaction(id!, reason.trim()),
     onSuccess: async () => {
       await invalidate();
-      toast("Entry undone. The original stays in history.");
+      toast(tr("det.undoneToast"));
       setUndoing(false);
       setReason("");
     },
-    onError: (e) => toast(e instanceof Error ? e.message : "Could not undo", "neg"),
+    onError: (e) => toast(e instanceof Error ? e.message : tr("det.couldNotUndo"), "neg"),
   });
   const confirm = useMutation({
     mutationFn: () => api.confirmTransaction(id!),
     onSuccess: async () => {
       await invalidate();
-      toast("Confirmed");
+      toast(tr("det.confirmed"));
     },
-    onError: (e) => toast(e instanceof Error ? e.message : "Could not confirm", "neg"),
+    onError: (e) => toast(e instanceof Error ? e.message : tr("det.couldNotConfirm"), "neg"),
   });
   const del = useMutation({
     mutationFn: () => api.deleteTransaction(id!),
     onSuccess: async () => {
       await invalidate();
-      toast("Draft deleted");
+      toast(tr("det.draftDeleted"));
       onClose();
     },
   });
 
   const rows: [string, React.ReactNode][] = t
     ? ([
-        ["Type", KIND_LABEL[t.kind]],
-        ["Date", formatDate(t.txn_date, { year: true })],
-        ["Category", t.category_name],
-        ["Event", t.event_name && t.event_id ? <Link className="text-brand" href={`/events/${t.event_id}`}>{t.event_name}</Link> : null],
-        ["Client", t.client_name && t.client_id ? <Link className="text-brand" href={`/clients/${t.client_id}`}>{t.client_name}</Link> : null],
-        ["Vendor", t.vendor_name && t.vendor_id ? <Link className="text-brand" href={`/vendors/${t.vendor_id}`}>{t.vendor_name}</Link> : null],
-        ["Paid via", t.payment_method ? `${titleCase(t.payment_method)}${t.money_account_name ? ` · ${t.money_account_name}` : ""}` : t.money_account_name],
-        ["To account", t.to_money_account_name],
-        ["GST / tax", t.tax_paise ? formatINR(t.tax_paise) : null],
-        [t.kind === "expense" ? "Paid so far" : "Received so far", t.settled_paise != null ? formatINR(t.settled_paise) : null],
-        [t.kind === "expense" ? "Still to pay" : "Still to receive", t.outstanding_paise ? formatINR(t.outstanding_paise) : null],
-        ["Due by", t.due_date ? formatDate(t.due_date, { year: true }) : null],
-        ["Bill no.", t.invoice_number],
-        ["Reference", t.reference],
-        ["Notes", t.notes],
-        ["Undone because", t.reversal_reason],
-        ["Entered via", t.source !== "manual" ? titleCase(t.source) : null],
+        [tr("common.type"), kindLabel(tr, t.kind)],
+        [tr("common.date"), formatDate(t.txn_date, { year: true })],
+        [tr("common.category"), t.category_name],
+        [tr("common.event"), t.event_name && t.event_id ? <Link className="text-brand" href={`/events/${t.event_id}`}>{t.event_name}</Link> : null],
+        [tr("common.client"), t.client_name && t.client_id ? <Link className="text-brand" href={`/clients/${t.client_id}`}>{t.client_name}</Link> : null],
+        [tr("common.vendor"), t.vendor_name && t.vendor_id ? <Link className="text-brand" href={`/vendors/${t.vendor_id}`}>{t.vendor_name}</Link> : null],
+        [tr("det.paidVia"), t.payment_method ? `${tr(`method.${t.payment_method}`)}${t.money_account_name ? ` · ${t.money_account_name}` : ""}` : t.money_account_name],
+        [tr("det.toAccount"), t.to_money_account_name],
+        [tr("det.tax"), t.tax_paise ? formatINR(t.tax_paise) : null],
+        [t.kind === "expense" ? tr("det.paidSoFar") : tr("det.receivedSoFar"), t.settled_paise != null ? formatINR(t.settled_paise) : null],
+        [t.kind === "expense" ? tr("det.stillToPay") : tr("det.stillToReceive"), t.outstanding_paise ? formatINR(t.outstanding_paise) : null],
+        [tr("txn.dueBy"), t.due_date ? formatDate(t.due_date, { year: true }) : null],
+        [tr("det.billNo"), t.invoice_number],
+        [tr("det.reference"), t.reference],
+        [tr("common.notes"), t.notes],
+        [tr("det.undoneBecause"), t.reversal_reason],
+        [tr("det.enteredVia"), t.source !== "manual" ? tEnum(tr, "source", t.source) : null],
       ] as [string, React.ReactNode][]).filter(([, v]) => v != null && v !== "")
     : [];
 
@@ -82,28 +92,28 @@ export function TxnDetail({ id, onClose }: { id: string | null; onClose: () => v
     <Dialog
       open={!!id}
       onOpenChange={(o) => !o && onClose()}
-      title={t ? txnTitle(t) : "Entry"}
+      title={t ? txnTitle(t, tr) : tr("det.entry")}
       wide
       footer={
         t && (
           <>
             {t.status === "draft" && can.writeTxn && (
               <>
-                <Button variant="ghost" loading={del.isPending} onClick={() => del.mutate()}>Delete draft</Button>
-                <Button variant="secondary" onClick={() => { onClose(); entry.editTxn(t); }}>Edit</Button>
-                <Button loading={confirm.isPending} onClick={() => confirm.mutate()}>Confirm</Button>
+                <Button variant="ghost" loading={del.isPending} onClick={() => del.mutate()}>{tr("det.deleteDraft")}</Button>
+                <Button variant="secondary" onClick={() => { onClose(); entry.editTxn(t); }}>{tr("action.edit")}</Button>
+                <Button loading={confirm.isPending} onClick={() => confirm.mutate()}>{tr("action.confirm")}</Button>
               </>
             )}
             {t.status === "confirmed" && can.reverse && !undoing && (
               <>
-                <Button variant="secondary" onClick={() => setUndoing(true)}>Undo entry</Button>
+                <Button variant="secondary" onClick={() => setUndoing(true)}>{tr("action.reverse")}</Button>
                 {(t.kind === "expense" || t.kind === "income" || t.kind === "payment_in" || t.kind === "payment_out" || t.kind === "transfer") && (
-                  <Button variant="dark" onClick={() => { onClose(); entry.editTxn(t); }}>Correct</Button>
+                  <Button variant="dark" onClick={() => { onClose(); entry.editTxn(t); }}>{tr("action.correct")}</Button>
                 )}
               </>
             )}
             {t.status === "confirmed" && !can.reverse && (
-              <span className="text-[13.5px] text-muted">Only the owner or accountant can undo or correct a confirmed entry.</span>
+              <span className="text-[13.5px] text-muted">{tr("det.onlyOwner")}</span>
             )}
           </>
         )
@@ -119,10 +129,10 @@ export function TxnDetail({ id, onClose }: { id: string | null; onClose: () => v
               {formatINR(t.amount_paise)}
             </div>
             <div className="flex gap-2">
-              {t.status === "draft" && <Badge tone="warn">Draft — not in your books yet</Badge>}
-              {t.status === "confirmed" && <Badge tone="pos">Confirmed</Badge>}
-              {t.status === "reversed" && <Badge>Undone</Badge>}
-              {t.corrects_id && <Badge tone="brand">Correction</Badge>}
+              {t.status === "draft" && <Badge tone="warn">{tr("det.draftBadge")}</Badge>}
+              {t.status === "confirmed" && <Badge tone="pos">{tr("det.confirmed")}</Badge>}
+              {t.status === "reversed" && <Badge>{tr("txn.undone")}</Badge>}
+              {t.corrects_id && <Badge tone="brand">{tr("det.correction")}</Badge>}
             </div>
           </div>
           <dl className="divide-y divide-line rounded-2xl border border-line">
@@ -137,29 +147,46 @@ export function TxnDetail({ id, onClose }: { id: string | null; onClose: () => v
           {undoing && (
             <div className="rounded-2xl border border-line bg-card-soft p-4">
               <p className="mb-3 text-[14.5px] text-ink-2">
-                Undoing adds an opposite entry so your books are as if this never happened. The original stays visible for the
-                record.
+                {tr("det.undoExplain")}
               </p>
-              <Field label="Why?" required>
-                <Input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. entered twice" />
+              <Field label={tr("det.why")} required>
+                <Input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder={tr("det.whyPh")} />
               </Field>
               <div className="mt-3 flex justify-end gap-2">
-                <Button variant="ghost" onClick={() => setUndoing(false)}>Keep it</Button>
+                <Button variant="ghost" onClick={() => setUndoing(false)}>{tr("event.keep")}</Button>
                 <Button variant="danger" disabled={reason.trim().length < 2} loading={reverse.isPending} onClick={() => reverse.mutate()}>
-                  Undo entry
+                  {tr("action.reverse")}
                 </Button>
               </div>
             </div>
           )}
 
+          {(docs.data ?? []).length > 0 && (
+            <div>
+              <Label className="mb-2">{aiT("ai.attachments")}</Label>
+              <ul className="divide-y divide-line rounded-2xl border border-line">
+                {docs.data!.map((d) => (
+                  <li key={d.id}>
+                    <button
+                      onClick={() => void openDocument(d.id)}
+                      className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-[14.5px] text-brand hover:bg-card-soft"
+                    >
+                      <FileText className="size-4 shrink-0" /> <span className="truncate">{d.filename}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {t.allocations.length > 0 && (
             <div>
-              <Label className="mb-2">Settlements</Label>
+              <Label className="mb-2">{tr("det.settlements")}</Label>
               <ul className="divide-y divide-line rounded-2xl border border-line">
                 {t.allocations.map((a) => (
                   <li key={a.id} className="flex justify-between px-4 py-2.5 text-[14.5px]">
                     <Link className="text-brand" href={`/transactions?open=${a.payment_txn_id === t.id ? a.target_txn_id : a.payment_txn_id}`}>
-                      {a.payment_txn_id === t.id ? "Settles a bill" : "Settled by a payment"}
+                      {a.payment_txn_id === t.id ? tr("det.settlesBill") : tr("det.settledBy")}
                     </Link>
                     <span className="font-semibold num">{formatINR(a.amount_paise)}</span>
                   </li>
@@ -170,25 +197,26 @@ export function TxnDetail({ id, onClose }: { id: string | null; onClose: () => v
 
           {advanced && (
             <div>
-              <Label className="mb-2">Accounting entries (double entry)</Label>
+              <Label className="mb-2">{tr("det.journal")}</Label>
               {j.isLoading ? (
                 <Skeleton className="h-24" />
               ) : !j.data?.length ? (
-                <div className="text-[14px] text-muted">Drafts have no accounting entries until confirmed.</div>
+                <div className="text-[14px] text-muted">{tr("det.noJournal")}</div>
               ) : (
                 j.data.map((je) => (
                   <div key={je.id} className="mb-3 overflow-hidden rounded-2xl border border-line">
                     <div className="flex justify-between bg-card-soft px-4 py-2 text-[13px] text-muted">
                       <span>
-                        {titleCase(je.voucher_type)} voucher · {formatDate(je.date, { year: true })} {je.is_reversal && <Badge>Reversal</Badge>}
+                        {fmt(tr("rep.voucher"), { type: tEnum(tr, "voucher", je.voucher_type) })} · {formatDate(je.date, { year: true })}{" "}
+                        {je.is_reversal && <Badge>{tr("det.reversal")}</Badge>}
                       </span>
                     </div>
                     <table className="w-full text-[14px]">
                       <thead>
                         <tr className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
-                          <th className="px-4 py-2 text-left font-medium">Account</th>
-                          <th className="px-4 py-2 text-right font-medium">Debit</th>
-                          <th className="px-4 py-2 text-right font-medium">Credit</th>
+                          <th className="px-4 py-2 text-left font-medium">{tr("rep.account")}</th>
+                          <th className="px-4 py-2 text-right font-medium">{tr("rep.debit")}</th>
+                          <th className="px-4 py-2 text-right font-medium">{tr("rep.credit")}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-line">

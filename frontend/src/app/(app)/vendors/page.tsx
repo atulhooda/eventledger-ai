@@ -76,11 +76,11 @@ export default function VendorsPage() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="relative w-full max-w-sm">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
-          <Input className="pl-10" placeholder="Search name, phone, nickname…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Input className="pl-10" placeholder={t("common.searchParty")} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <label className="flex items-center gap-2 text-[14px] text-ink-2">
           <input type="checkbox" className="size-4 accent-[var(--brand)]" checked={archived} onChange={(e) => setArchived(e.target.checked)} />
-          Show archived only
+          {t("vendors.showArchived")}
         </label>
       </div>
       <Pills
@@ -89,8 +89,8 @@ export default function VendorsPage() {
         onChange={setFilter}
         options={[
           { value: "all", label: t("action.all"), count: all.length },
-          { value: "owe", label: "You owe", count: all.filter((v) => v.payable_paise > 0).length },
-          ...categories.map((c) => ({ value: c, label: vendorCategoryLabel(c), count: all.filter((v) => v.service_category === c).length })),
+          { value: "owe", label: t("vendors.youOwe"), count: all.filter((v) => v.payable_paise > 0).length },
+          ...categories.map((c) => ({ value: c, label: vendorCategoryLabel(c, t), count: all.filter((v) => v.service_category === c).length })),
         ]}
       />
 
@@ -99,21 +99,21 @@ export default function VendorsPage() {
       {list.data &&
         (rows.length === 0 ? (
           <EmptyState
-            title={q || filter !== "all" || archived ? "No vendors match" : "No vendors yet"}
-            sub="Caterers, decorators, venues, DJs — everyone you pay."
+            title={q || filter !== "all" || archived ? t("vendors.noMatch") : t("vendors.empty")}
+            sub={t("vendors.emptySub")}
             action={<Button onClick={() => entry.openParty("vendor")}>{t("action.addVendor")}</Button>}
           />
         ) : (
           <Table
             head={
               <>
-                <Th>Vendor</Th>
-                <Th>Phone</Th>
-                <Th right>Events</Th>
-                <Th right>Total spent</Th>
+                <Th>{t("common.vendor")}</Th>
+                <Th>{t("common.phone")}</Th>
+                <Th right>{t("common.events")}</Th>
+                <Th right>{t("vendors.totalSpent")}</Th>
                 <Th right>{t("money.toPay")}</Th>
-                <Th right>Advance given</Th>
-                <Th>Rating</Th>
+                <Th right>{t("vendors.advanceGiven")}</Th>
+                <Th>{t("common.rating")}</Th>
               </>
             }
           >
@@ -123,9 +123,9 @@ export default function VendorsPage() {
                   <Link href={`/vendors/${v.id}`} className="font-semibold text-ink hover:text-brand">
                     {v.name}
                   </Link>
-                  {!v.is_active && <Badge className="ml-2">Archived</Badge>}
+                  {!v.is_active && <Badge className="ml-2">{t("common.archived")}</Badge>}
                   <div className="text-[13.5px] text-muted">
-                    {vendorCategoryLabel(v.service_category)}
+                    {vendorCategoryLabel(v.service_category, t)}
                     {v.city ? ` · ${v.city}` : ""}
                   </div>
                 </Td>

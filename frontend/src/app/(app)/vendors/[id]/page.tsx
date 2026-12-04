@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo } from "react";
 import { api } from "@/lib/api";
+import { fmt } from "@/i18n/dict";
 import { formatCompact, formatDate } from "@/lib/format";
 import { useInvalidateFinancials } from "@/lib/queries";
 import { useCan, useSession } from "@/lib/session";
@@ -36,31 +37,31 @@ export default function VendorDetailPage() {
     const m = new Map<string, { name: string; items: Txn[]; total: number; last: string }>();
     for (const tx of hq.data?.items ?? []) {
       const key = tx.event_id ?? "_general";
-      const g = m.get(key) ?? { name: tx.event_name ?? "General (no event)", items: [], total: 0, last: tx.txn_date };
+      const g = m.get(key) ?? { name: tx.event_name ?? t("vendor.general"), items: [], total: 0, last: tx.txn_date };
       g.items.push(tx);
       g.total += tx.amount_paise;
       if (tx.txn_date > g.last) g.last = tx.txn_date;
       m.set(key, g);
     }
     return [...m.entries()].sort((a, b) => b[1].last.localeCompare(a[1].last));
-  }, [hq.data]);
+  }, [hq.data, t]);
 
   const archive = useMutation({
     mutationFn: () => api.patchVendor(id, { is_active: !v?.is_active }),
     onSuccess: async (r) => {
       await invalidate();
-      toast(r.is_active ? "Vendor restored" : "Vendor archived");
+      toast(r.is_active ? t("vendor.restored") : t("vendor.archived"));
     },
-    onError: (e) => toast(e instanceof Error ? e.message : "Could not update", "neg"),
+    onError: (e) => toast(e instanceof Error ? e.message : t("common.couldNotUpdate"), "neg"),
   });
   const del = useMutation({
     mutationFn: () => api.deleteVendor(id),
     onSuccess: async () => {
       await invalidate();
-      toast("Vendor deleted");
+      toast(t("vendor.deleted"));
       router.push("/vendors");
     },
-    onError: (e) => toast(e instanceof Error ? e.message : "Could not delete", "neg"),
+    onError: (e) => toast(e instanceof Error ? e.message : t("common.couldNotDelete"), "neg"),
   });
 
   if (vq.isError) return <ErrorState error={vq.error} onRetry={() => vq.refetch()} />;
@@ -74,7 +75,9 @@ export default function VendorDetailPage() {
 
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <Label dot="brand">Vendor · {vendorCategoryLabel(v.service_category)}</Label>
+          <Label dot="brand">
+            {t("common.vendor")} · {vendorCategoryLabel(v.service_category, t)}
+          </Label>
           <h1 className="mt-3 text-[40px] font-extrabold leading-[1.02] tracking-[-0.035em] sm:text-[52px]">
             {v.name}
             <span className="text-brand">.</span>
@@ -96,7 +99,7 @@ export default function VendorDetailPage() {
               </span>
             )}
             <Stars rating={v.rating} />
-            {!v.is_active && <Badge>Archived</Badge>}
+            {!v.is_active && <Badge>{t("common.archived")}</Badge>}
           </div>
           {v.aliases.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -109,26 +112,26 @@ export default function VendorDetailPage() {
         <div className="no-print flex flex-wrap gap-2">
           <Button onClick={() => entry.openTxn("payment_out", { vendor_id: v.id })}>{t("action.makePayment")}</Button>
           <Button variant="secondary" onClick={() => entry.openTxn("expense", { vendor_id: v.id })}>
-            Add bill / expense
+            {t("vendor.addBill")}
           </Button>
         </div>
       </div>
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Total spent" value={formatCompact(v.total_spent_paise)} sub={<Money paise={v.total_spent_paise} />} />
+        <Stat label={t("vendors.totalSpent")} value={formatCompact(v.total_spent_paise)} sub={<Money paise={v.total_spent_paise} />} />
         <Stat
           label={t("money.toPay")}
           value={formatCompact(v.payable_paise)}
           tone={v.payable_paise > 0 ? "neg" : undefined}
-          sub={v.payable_paise > 0 ? "Bills not yet paid" : "Nothing pending"}
+          sub={v.payable_paise > 0 ? t("vendor.billsNotPaid") : t("common.nothingPending")}
         />
         <Stat
-          label="Advance given"
+          label={t("vendors.advanceGiven")}
           value={formatCompact(v.advance_paise)}
           tone={v.advance_paise > 0 ? "brand" : undefined}
-          sub="Paid ahead of a bill — not an expense yet"
+          sub={t("vendor.advanceSub")}
         />
-        <Stat label="Events" value={v.event_count} sub="Events they worked on" />
+        <Stat label={t("common.events")} value={v.event_count} sub={t("vendor.eventsSub")} />
       </div>
 
       <div className="mb-6">
@@ -137,7 +140,7 @@ export default function VendorDetailPage() {
 
       <Card className="mb-6 overflow-hidden">
         <div className="px-6 pt-6">
-          <Label>Rate history · what you paid per event</Label>
+          <Label>{t("vendor.rateHistory")}</Label>
         </div>
         {hq.isLoading ? (
           <div className="p-6">
@@ -145,7 +148,7 @@ export default function VendorDetailPage() {
           </div>
         ) : groups.length === 0 ? (
           <div className="p-6">
-            <EmptyState title="No bills yet" sub="Once you record expenses for this vendor you can compare rates across events here." />
+            <EmptyState title={t("vendor.noBills")} sub={t("vendor.noBillsSub")} />
           </div>
         ) : (
           <ul className="mt-3 divide-y divide-line">
@@ -170,7 +173,7 @@ export default function VendorDetailPage() {
                         {tx.description ? ` · ${tx.description}` : ""}
                       </Link>
                       <span className="flex items-center gap-2">
-                        {tx.outstanding_paise ? <Badge tone="neg">{formatCompact(tx.outstanding_paise)} due</Badge> : null}
+                        {tx.outstanding_paise ? <Badge tone="neg">{fmt(t("vendor.due"), { amt: formatCompact(tx.outstanding_paise) })}</Badge> : null}
                         <Money paise={tx.amount_paise} />
                       </span>
                     </li>
@@ -184,54 +187,54 @@ export default function VendorDetailPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="p-6">
-          <Label>Details</Label>
+          <Label>{t("common.details")}</Label>
           <dl className="mt-3 divide-y divide-line">
-            <DetailRow label="Service">{vendorCategoryLabel(v.service_category)}</DetailRow>
-            <DetailRow label="Address">{v.address}</DetailRow>
-            <DetailRow label="UPI ID">{v.upi_id}</DetailRow>
-            <DetailRow label="Bank account name">{v.bank_account_name}</DetailRow>
-            <DetailRow label="Account number">{maskAccount(v.bank_account_number)}</DetailRow>
-            <DetailRow label="IFSC">{v.bank_ifsc}</DetailRow>
-            <DetailRow label="GSTIN">{v.gstin}</DetailRow>
-            <DetailRow label="PAN">{v.pan}</DetailRow>
-            <DetailRow label="Vendor since">{formatDate(v.created_at, { year: true })}</DetailRow>
+            <DetailRow label={t("vendor.service")}>{vendorCategoryLabel(v.service_category, t)}</DetailRow>
+            <DetailRow label={t("common.address")}>{v.address}</DetailRow>
+            <DetailRow label={t("vendor.upi")}>{v.upi_id}</DetailRow>
+            <DetailRow label={t("vendor.bankName")}>{v.bank_account_name}</DetailRow>
+            <DetailRow label={t("vendor.accountNo")}>{maskAccount(v.bank_account_number)}</DetailRow>
+            <DetailRow label={t("vendor.ifsc")}>{v.bank_ifsc}</DetailRow>
+            <DetailRow label={t("common.gstin")}>{v.gstin}</DetailRow>
+            <DetailRow label={t("common.pan")}>{v.pan}</DetailRow>
+            <DetailRow label={t("vendor.since")}>{formatDate(v.created_at, { year: true })}</DetailRow>
           </dl>
           {v.agreed_rates && (
             <div className="mt-4">
-              <div className="mb-1 text-[13px] font-semibold text-muted">Agreed rates</div>
+              <div className="mb-1 text-[13px] font-semibold text-muted">{t("vendor.agreedRates")}</div>
               <p className="whitespace-pre-wrap rounded-xl bg-card-soft p-4 text-[14.5px] text-ink-2">{v.agreed_rates}</p>
             </div>
           )}
           {v.performance_notes && (
             <div className="mt-4">
-              <div className="mb-1 text-[13px] font-semibold text-muted">Performance notes</div>
+              <div className="mb-1 text-[13px] font-semibold text-muted">{t("vendor.performance")}</div>
               <p className="whitespace-pre-wrap rounded-xl bg-warn-soft p-4 text-[14.5px] text-ink-2">{v.performance_notes}</p>
             </div>
           )}
         </Card>
         {can.manageParties && (
           <Card className="no-print p-6">
-            <Label>Manage</Label>
+            <Label>{t("common.manage")}</Label>
             <div className="mt-4 flex flex-wrap gap-2">
               <Button variant="secondary" onClick={() => entry.openParty("vendor", v)}>
                 {t("action.edit")}
               </Button>
               <Button variant="secondary" loading={archive.isPending} onClick={() => archive.mutate()}>
-                {v.is_active ? "Archive" : "Restore"}
+                {v.is_active ? t("common.archive") : t("common.restore")}
               </Button>
               <Button
                 variant="ghost"
                 className="text-neg"
                 loading={del.isPending}
                 onClick={() => {
-                  if (window.confirm(`Delete ${v.name}? Only possible if there are no entries for them.`)) del.mutate();
+                  if (window.confirm(fmt(t("vendor.deleteConfirm"), { name: v.name }))) del.mutate();
                 }}
               >
                 {t("action.delete")}
               </Button>
             </div>
             <p className="mt-3 text-[13.5px] text-muted">
-              Vendors with bills or payments can’t be deleted — archive them instead so their history stays intact.
+              {t("vendor.cantDelete")}
             </p>
           </Card>
         )}

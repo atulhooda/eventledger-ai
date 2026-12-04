@@ -10,7 +10,7 @@ import { Button, Card, Field, Input, Label, Segmented } from "@/components/ui";
 import { LogoMark } from "@/components/shell/Logo";
 
 export default function SetupPage() {
-  const { ready, token, selectOrg, logout } = useSession();
+  const { ready, token, selectOrg, logout, t } = useSession();
   const router = useRouter();
   const qc = useQueryClient();
   const [name, setName] = useState("");
@@ -40,42 +40,48 @@ export default function SetupPage() {
       selectOrg(org.id);
       router.replace("/");
     },
-    onError: (e) => setError(e instanceof Error ? e.message : "Could not create the business"),
+    onError: (e) => setError(e instanceof Error ? e.message : t("setup.couldNotCreate")),
   });
 
   return (
     <div className="flex min-h-screen items-center justify-center p-6">
       <div className="w-full max-w-lg">
         <LogoMark className="mb-8 size-10" />
-        <Label dot="brand">Business setup</Label>
+        <Label dot="brand">{t("setup.eyebrow")}</Label>
         <h1 className="mt-3 text-[44px] font-extrabold leading-none tracking-[-0.035em]">
-          Set up your business<span className="text-brand">.</span>
+          {t("setup.title")}<span className="text-brand">.</span>
         </h1>
         <p className="mt-3 text-[16px] text-muted">
-          One minute. We&rsquo;ll create your cash and bank accounts and the usual event categories (catering, decoration,
-          venue…) for you.
+          {t("setup.sub")}
         </p>
         <Card className="mt-8 space-y-5 p-6">
-          <Field label="Business name" required>
-            <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Utsav Events" />
+          <Field label={t("setup.name")} required>
+            <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t("setup.namePh")} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="City">
+            <Field label={t("common.city")}>
               <Input value={city} onChange={(e) => setCity(e.target.value)} />
             </Field>
-            <Field label="State">
+            <Field label={t("setup.state")}>
               <Input value={state} onChange={(e) => setState(e.target.value)} />
             </Field>
           </div>
-          <Field label="Registered for GST?">
-            <Segmented value={gst} onChange={setGst} options={[{ value: "no", label: "No" }, { value: "yes", label: "Yes" }]} />
+          <Field label={t("setup.gst")}>
+            <Segmented
+              value={gst}
+              onChange={setGst}
+              options={[
+                { value: "no", label: t("common.no") },
+                { value: "yes", label: t("common.yes") },
+              ]}
+            />
           </Field>
           {gst === "yes" && (
-            <Field label="GSTIN">
+            <Field label={t("common.gstin")}>
               <Input maxLength={15} value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} />
             </Field>
           )}
-          <Field label="Language">
+          <Field label={t("setup.language")}>
             <Segmented
               value={lang}
               onChange={setLang}
@@ -88,11 +94,11 @@ export default function SetupPage() {
           </Field>
           {error && <div className="rounded-xl bg-neg-soft px-4 py-3 text-[14px] text-neg">{error}</div>}
           <Button size="lg" className="w-full" disabled={name.trim().length < 2} loading={create.isPending} onClick={() => create.mutate()}>
-            Create business
+            {t("setup.create")}
           </Button>
         </Card>
         <button onClick={() => void logout()} className="mt-4 text-[14px] text-muted hover:text-ink">
-          Sign out
+          {t("setup.signOut")}
         </button>
       </div>
     </div>

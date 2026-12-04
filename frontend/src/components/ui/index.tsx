@@ -17,6 +17,7 @@ import {
   type TextareaHTMLAttributes,
 } from "react";
 import { cn, formatCompact, formatINR, paiseToInput, parseRupeesToPaise } from "@/lib/format";
+import { useSession } from "@/lib/session";
 
 /* ------------------------------------------------------------------ Button */
 
@@ -131,6 +132,7 @@ export function MoneyInput({
   id?: string;
   large?: boolean;
 }) {
+  const { t } = useSession();
   const [text, setText] = useState(paiseToInput(value));
   const parsedText = parseRupeesToPaise(text);
   // If the parent changed the value (e.g. a reset), show the parent's value; else keep what was typed.
@@ -170,7 +172,7 @@ export function MoneyInput({
       {shown && parsed != null && /[a-z]/i.test(shown) && (
         <span className="mt-1 block text-[13px] text-muted num">= {formatINR(parsed)}</span>
       )}
-      {bad && <span className="mt-1 block text-[13px] text-neg">Enter an amount like 35000 or 3.5 lakh</span>}
+      {bad && <span className="mt-1 block text-[13px] text-neg">{t("ui.amountHint")}</span>}
     </div>
   );
 }
@@ -441,17 +443,18 @@ export function EmptyState({ title, sub, action }: { title: string; sub?: string
 }
 
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  const msg = error instanceof Error ? error.message : "Something went wrong.";
+  const { t } = useSession();
+  const msg = error instanceof Error ? error.message : t("state.error");
   return (
     <div className="flex items-start gap-3 rounded-2xl border border-neg/30 bg-neg-soft p-5 text-neg">
       <AlertTriangle className="mt-0.5 size-5 shrink-0" />
       <div className="flex-1">
-        <div className="font-semibold">Could not load this</div>
+        <div className="font-semibold">{t("ui.couldNotLoad")}</div>
         <div className="text-[14px] opacity-90">{msg}</div>
       </div>
       {onRetry && (
         <Button size="sm" variant="secondary" onClick={onRetry}>
-          Try again
+          {t("state.retry")}
         </Button>
       )}
     </div>
@@ -477,6 +480,7 @@ export function Dialog({
   footer?: ReactNode;
   wide?: boolean;
 }) {
+  const { t } = useSession();
   return (
     <RD.Root open={open} onOpenChange={onOpenChange}>
       <AnimatePresence>
@@ -510,7 +514,7 @@ export function Dialog({
                       <RD.Description className="sr-only">{title}</RD.Description>
                     )}
                   </div>
-                  <RD.Close className="rounded-lg p-1.5 text-muted hover:bg-black/5" aria-label="Close">
+                  <RD.Close className="rounded-lg p-1.5 text-muted hover:bg-black/5" aria-label={t("common.close")}>
                     <X className="size-5" />
                   </RD.Close>
                 </div>

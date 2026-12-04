@@ -16,6 +16,7 @@ import {
   PartyPopper,
   Plus,
   ReceiptIndianRupee,
+  Sparkles,
   Settings,
   Store,
   TrendingUp,
@@ -28,11 +29,13 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "@/lib/api";
-import { cn, formatINR, relDays } from "@/lib/format";
+import { cn, formatINR } from "@/lib/format";
 import { useSession } from "@/lib/session";
-import { LANG_LABELS, type Key } from "@/i18n/dict";
+import { LANG_LABELS, fmt, relDaysT, type Key } from "@/i18n/dict";
 import type { Lang } from "@/lib/types";
 import { useEntry } from "@/components/forms/EntryProvider";
+import { useAiT } from "@/i18n/ai";
+import { useAssistant } from "@/components/assistant/AssistantProvider";
 import { Logo, LogoMark } from "./Logo";
 
 const NAV: { href: string; key: Key; icon: typeof LayoutDashboard }[] = [
@@ -49,7 +52,9 @@ const NAV: { href: string; key: Key; icon: typeof LayoutDashboard }[] = [
 function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onToggle?: () => void; onNavigate?: () => void }) {
   const path = usePathname();
   const { t, org, role, prefs, setPrefs, logout, me } = useSession();
+  const aiT = useAiT();
   const router = useRouter();
+  const aiActive = path.startsWith("/assistant");
   return (
     <aside
       className={cn(
@@ -86,14 +91,31 @@ function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onTo
             );
           })}
         </ul>
+        <div className={cn("mt-5 border-t border-sidebar-line pt-5", collapsed && "mt-4 pt-4")}>
+          <Link
+            href="/assistant"
+            onClick={onNavigate}
+            title={collapsed ? aiT("ai.nav") : undefined}
+            className={cn(
+              "flex h-10 items-center gap-3 rounded-[10px] px-3 text-[15px] font-medium transition-colors",
+              aiActive
+                ? "bg-brand text-white shadow-[0_0_22px_-2px_rgba(59,75,223,0.65)]"
+                : "text-sidebar-ink hover:bg-white/[0.06] hover:text-white",
+              collapsed && "justify-center px-0",
+            )}
+          >
+            <Sparkles className="size-[18px] shrink-0" strokeWidth={1.75} />
+            {!collapsed && aiT("ai.nav")}
+          </Link>
+        </div>
       </nav>
       {onToggle && (
         <button
           onClick={onToggle}
           className="mx-2.5 mb-2 flex h-9 items-center justify-center gap-2 rounded-lg text-[13px] text-[#8a8a8a] hover:bg-white/5 hover:text-white"
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={collapsed ? t("shell.expand") : t("shell.collapseAria")}
         >
-          {collapsed ? <ChevronsRight className="size-4" /> : <><ChevronsLeft className="size-4" /> Collapse</>}
+          {collapsed ? <ChevronsRight className="size-4" /> : <><ChevronsLeft className="size-4" /> {t("shell.collapse")}</>}
         </button>
       )}
       {!collapsed && (
@@ -119,7 +141,7 @@ function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onTo
               className="rounded-[10px] border border-[#2e2e2e] px-3 py-1.5 text-[13px] text-sidebar-ink hover:border-[#444]"
               title={me?.email}
             >
-              {t("nav.iam")} <span className="font-semibold capitalize text-white">{role ?? "—"}</span>
+              {t("nav.iam")} <span className="font-semibold capitalize text-white">{role ? t(`role.${role}`) : "—"}</span>
             </button>
             <button onClick={() => void logout()} className="flex items-center gap-2 text-[13.5px] text-sidebar-ink hover:text-white">
               <LogOut className="size-4" /> {t("nav.logout")}
@@ -173,7 +195,7 @@ function useOutside(ref: React.RefObject<HTMLElement | null>, onOut: () => void)
 }
 
 function Alerts() {
-  const { orgId } = useSession();
+  const { orgId, t } = useSession();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useOutside(ref, () => setOpen(false));
@@ -183,20 +205,20 @@ function Alerts() {
       key: `b${a.event_id}`,
       href: `/events/${a.event_id}`,
       tone: a.level === "over" ? "neg" : "warn",
-      title: `${a.event_name} ${a.level === "over" ? "is over budget" : "is close to budget"}`,
-      sub: `${formatINR(a.spent_paise)} of ${formatINR(a.budget_paise)} spent`,
+      title: fmt(t(a.level === "over" ? "shell.overBudget" : "shell.nearBudget"), { name: a.event_name }),
+      sub: fmt(t("shell.spentOf"), { spent: formatINR(a.spent_paise), budget: formatINR(a.budget_paise) }),
     })),
     ...(q.data?.deadlines ?? []).map((d) => ({
       key: `d${d.txn_id}`,
       href: d.side === "receive" ? `/clients/${d.party_id}` : `/vendors/${d.party_id}`,
       tone: d.days_overdue > 0 ? "neg" : "brand",
-      title: `${d.side === "receive" ? "Collect" : "Pay"} ${formatINR(d.outstanding_paise)} ${d.side === "receive" ? "from" : "to"} ${d.party_name ?? "—"}`,
-      sub: d.days_overdue > 0 ? `${d.days_overdue} days overdue` : `due ${relDays(d.due)}`,
+      title: fmt(t(d.side === "receive" ? "shell.collect" : "shell.pay"), { amt: formatINR(d.outstanding_paise), name: d.party_name ?? "—" }),
+      sub: d.days_overdue > 0 ? fmt(t("rep.daysOverdue"), { n: d.days_overdue }) : fmt(t("dash.dueWhen"), { when: relDaysT(t, d.due) }),
     })),
   ];
   return (
     <div className="relative" ref={ref}>
-      <button onClick={() => setOpen((o) => !o)} className="relative rounded-xl p-2.5 text-ink-2 hover:bg-black/5" aria-label="Alerts">
+      <button onClick={() => setOpen((o) => !o)} className="relative rounded-xl p-2.5 text-ink-2 hover:bg-black/5" aria-label={t("shell.alerts")}>
         <Bell className="size-[20px]" strokeWidth={1.75} />
         {items.length > 0 && <span className="absolute right-2 top-2 size-2 rounded-full bg-neg" />}
       </button>
@@ -208,9 +230,9 @@ function Alerts() {
             exit={{ opacity: 0, y: -6 }}
             className="absolute right-0 top-12 z-40 w-[360px] max-w-[90vw] overflow-hidden rounded-2xl border border-line bg-card shadow-xl"
           >
-            <div className="border-b border-line px-4 py-3 font-mono text-[11.5px] uppercase tracking-[0.22em] text-muted">Needs you</div>
+            <div className="border-b border-line px-4 py-3 font-mono text-[11.5px] uppercase tracking-[0.22em] text-muted">{t("shell.needsYou")}</div>
             {items.length === 0 ? (
-              <div className="px-4 py-6 text-[14.5px] text-muted">All clear — nothing due in the next two weeks.</div>
+              <div className="px-4 py-6 text-[14.5px] text-muted">{t("shell.allClear")}</div>
             ) : (
               <ul className="max-h-[60vh] divide-y divide-line overflow-y-auto">
                 {items.map((i) => (
@@ -290,7 +312,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   // AppShell renders only client-side (after the session hydrates), so storage is safe here.
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("engageo.sidebar") === "collapsed");
   const [mobile, setMobile] = useState(false);
-  const { org } = useSession();
+  const { org, t } = useSession();
+  const assistant = useAssistant();
   const toggle = () =>
     setCollapsed((c) => {
       localStorage.setItem("engageo.sidebar", c ? "open" : "collapsed");
@@ -308,23 +331,24 @@ export function AppShell({ children }: { children: ReactNode }) {
             <motion.div className="fixed inset-0 z-40 bg-black/50 lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMobile(false)} />
             <motion.div className="fixed inset-y-0 left-0 z-50 lg:hidden" initial={{ x: -260 }} animate={{ x: 0 }} exit={{ x: -260 }} transition={{ type: "tween", duration: 0.2 }}>
               <Sidebar collapsed={false} onNavigate={() => setMobile(false)} />
-              <button className="absolute right-3 top-4 text-white/70" onClick={() => setMobile(false)} aria-label="Close menu">
+              <button className="absolute right-3 top-4 text-white/70" onClick={() => setMobile(false)} aria-label={t("shell.closeMenu")}>
                 <X className="size-5" />
               </button>
             </motion.div>
           </>
         )}
       </AnimatePresence>
-      <div className="flex min-w-0 flex-1 flex-col">
+      {/* On wide screens the assistant drawer sits beside the page instead of covering it. */}
+      <div className={cn("flex min-w-0 flex-1 flex-col transition-[padding] duration-200", assistant.open && "xl:pr-[440px]")}>
         <header className="sticky top-0 z-30 flex h-[60px] items-center justify-between gap-3 border-b border-line bg-canvas/90 px-4 backdrop-blur sm:px-8">
           <div className="flex items-center gap-3">
-            <button className="rounded-lg p-2 lg:hidden" onClick={() => setMobile(true)} aria-label="Open menu">
+            <button className="rounded-lg p-2 lg:hidden" onClick={() => setMobile(true)} aria-label={t("shell.openMenu")}>
               <Menu className="size-5" />
             </button>
             <Clock />
             {org?.is_demo && (
               <span className="hidden rounded-full bg-warn-soft px-2.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.18em] text-warn sm:inline">
-                Demo data
+                {t("shell.demo")}
               </span>
             )}
           </div>

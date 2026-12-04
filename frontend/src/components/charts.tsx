@@ -1,14 +1,16 @@
 "use client";
 
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import type { Key, T } from "@/i18n/dict";
 import { formatCompact, formatINR } from "@/lib/format";
+import { useSession } from "@/lib/session";
 
 // Categorical palette: brand first, then distinguishable neutrals/hues that work on both themes.
 export const PALETTE = ["#3B4BDF", "#2F8F46", "#D08A1E", "#9AA0AE", "#8B5CF6", "#0EA5A4", "#D03A3A", "#6B7280"];
 
-function monthLabel(m: string) {
-  const [y, mo] = m.split("-").map(Number);
-  return new Date(Date.UTC(y, mo - 1, 1)).toLocaleString("en-IN", { month: "short", timeZone: "UTC" });
+function monthLabel(t: T, m: string) {
+  const mo = Number(m.split("-")[1]);
+  return mo >= 1 && mo <= 12 ? t(`monthShort.${mo}` as Key) : m;
 }
 
 function MoneyTooltip({ active, payload, label }: { active?: boolean; payload?: { name: string; value: number; color: string }[]; label?: string }) {
@@ -39,6 +41,7 @@ export function MonthlyBars({
   b: { key: string; label: string; color?: string };
   height?: number;
 }) {
+  const { t } = useSession();
   return (
     <div style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
@@ -46,7 +49,7 @@ export function MonthlyBars({
           <CartesianGrid vertical={false} stroke="var(--line)" />
           <XAxis
             dataKey="month"
-            tickFormatter={monthLabel}
+            tickFormatter={(m: string) => monthLabel(t, m)}
             tick={{ fill: "var(--muted)", fontSize: 12, fontFamily: "var(--font-jetbrains)" }}
             axisLine={false}
             tickLine={false}
@@ -58,7 +61,7 @@ export function MonthlyBars({
             tickLine={false}
             width={64}
           />
-          <Tooltip content={<MoneyTooltip />} cursor={{ fill: "rgba(0,0,0,0.04)" }} labelFormatter={(l) => monthLabel(String(l))} />
+          <Tooltip content={<MoneyTooltip />} cursor={{ fill: "rgba(0,0,0,0.04)" }} labelFormatter={(l) => monthLabel(t, String(l))} />
           <Bar dataKey={a.key} name={a.label} fill={a.color ?? "#3B4BDF"} radius={[6, 6, 0, 0]} maxBarSize={28} />
           <Bar dataKey={b.key} name={b.label} fill={b.color ?? "#B8BCC8"} radius={[6, 6, 0, 0]} maxBarSize={28} />
         </BarChart>

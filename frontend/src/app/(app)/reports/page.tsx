@@ -41,9 +41,15 @@ const RANGED: Tab[] = ["overview", "categories", "vendors", "clients", "cashflow
 export default function ReportsPage() {
   return (
     <Suspense fallback={<Skeleton className="h-96" />}>
-      <Reports />
+      <KeyedReports />
     </Suspense>
   );
+}
+
+/** Following a new ?tab= link (e.g. from the assistant) switches tabs even when already here. */
+function KeyedReports() {
+  const params = useSearchParams();
+  return <Reports key={params.get("tab") ?? ""} />;
 }
 
 function Reports() {
@@ -65,22 +71,22 @@ function Reports() {
   });
   const range = resolveRange(rangeKey, org?.fy_start_month ?? 4, custom);
   const asOf = range.to;
-  const fyNow = fyLabel(resolveRange("fy", org?.fy_start_month ?? 4, custom).from);
-  const fyLast = fyLabel(resolveRange("last_fy", org?.fy_start_month ?? 4, custom).from);
+  const fyNow = fyLabel(resolveRange("fy", org?.fy_start_month ?? 4, custom).from, t);
+  const fyLast = fyLabel(resolveRange("last_fy", org?.fy_start_month ?? 4, custom).from, t);
 
   const labels: Record<Tab, string> = {
-    overview: "Overview",
-    events: "Events",
-    categories: "Categories",
-    vendors: "Vendors",
-    clients: "Clients",
+    overview: t("rep.overview"),
+    events: t("nav.events"),
+    categories: t("rep.tab.categories"),
+    vendors: t("nav.vendors"),
+    clients: t("nav.clients"),
     receivable: t("money.toReceive"),
     payable: t("money.toPay"),
-    cashflow: "Cash flow",
-    pl: "Profit & loss",
-    bs: "Balance sheet",
-    tb: "Trial balance",
-    ledger: "Ledger",
+    cashflow: t("rep.cashFlow"),
+    pl: t("rep.tab.pl"),
+    bs: t("rep.tab.bs"),
+    tb: t("rep.tab.tb"),
+    ledger: t("rep.tab.ledger"),
   };
 
   return (
@@ -97,7 +103,7 @@ function Reports() {
             onChange={setRangeKey}
             options={[
               { value: "month", label: t("period.month") },
-              { value: "last_month", label: "Last month" },
+              { value: "last_month", label: t("rep.lastMonth") },
               { value: "fy", label: fyNow },
               { value: "last_fy", label: fyLast },
               { value: "custom", label: t("period.custom") },
@@ -111,20 +117,20 @@ function Reports() {
                 value={custom.from}
                 max={custom.to}
                 onChange={(e) => e.target.value && setCustom((c) => ({ ...c, from: e.target.value }))}
-                aria-label="From"
+                aria-label={t("common.from")}
               />
-              <span className="text-muted">to</span>
+              <span className="text-muted">{t("rep.toWord")}</span>
               <Input
                 type="date"
                 className="h-9 w-40"
                 value={custom.to}
                 min={custom.from}
                 onChange={(e) => e.target.value && setCustom((c) => ({ ...c, to: e.target.value }))}
-                aria-label="To"
+                aria-label={t("common.to")}
               />
             </div>
           )}
-          {(tab === "bs" || tab === "tb") && <span className="text-[14px] text-muted">Shown as of the end of the period.</span>}
+          {(tab === "bs" || tab === "tb") && <span className="text-[14px] text-muted">{t("rep.asOfEnd")}</span>}
         </div>
       )}
 

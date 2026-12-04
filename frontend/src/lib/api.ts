@@ -3,6 +3,17 @@
 /** Typed client for the Engageo API. All requests go through `request()`. */
 
 import type {
+  AiConfirmResult,
+  AiConversation,
+  AiConversationListItem,
+  AiDailyReview,
+  AiDraft,
+  AiLanguage,
+  AiMode,
+  AiReceiptResult,
+  AiStatus,
+  AiTurn,
+  AiUsage,
   Account,
   AccountSum,
   Category,
@@ -90,6 +101,65 @@ export async function request<T>(
     throw new ApiError(res.status, err?.code ?? "error", err?.message ?? `Request failed (${res.status})`);
   }
   return data as T;
+}
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const h: Record<string, string> = { ...extra };
+  if (session.token) h.Authorization = `Bearer ${session.token}`;
+  if (session.orgId) h["X-Org-Id"] = session.orgId;
+  return h;
+}
+
+async function fail(res: Response): Promise<never> {
+  const data = await res.json().catch(() => null);
+  if (res.status === 401) onUnauthorized?.();
+  const err = data?.error;
+  throw new ApiError(res.status, err?.code ?? "error", err?.message ?? `Request failed (${res.status})`);
+}
+
+/** Multipart upload (audio, receipts). The browser sets the multipart boundary itself. */
+async function postForm<T>(
+  path: string,
+  form: FormData,
+  opts: { headers?: Record<string, string>; signal?: AbortSignal } = {},
+): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/api/v1${path}`, {
+      method: "POST",
+      headers: authHeaders(opts.headers),
+      body: form,
+      signal: opts.signal,
+    });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    throw new ApiError(0, "network", "Cannot reach the server. Check your internet connection.");
+  }
+  if (!res.ok) return fail(res);
+  return (await res.json()) as T;
+}
+
+/** A binary response (TTS audio, stored documents). */
+async function getBlob(
+  method: "GET" | "POST",
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/api/v1${path}`, {
+      method,
+      headers: authHeaders(body !== undefined ? { "Content-Type": "application/json" } : undefined),
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
+    });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    throw new ApiError(0, "network", "Cannot reach the server. Check your internet connection.");
+  }
+  if (!res.ok) return fail(res);
+  return res.blob();
 }
 
 const get = <T,>(path: string, query?: Query) => request<T>("GET", path, { query });
@@ -250,4 +320,57 @@ export const api = {
   eventReport: (q?: Query) => get<EventItem[]>("/reports/events", q),
   monthly: (q?: Query) => get<MonthPoint[]>("/reports/monthly", q),
   moneyAccounts: () => get<MoneyAccountBalance[]>("/reports/money-accounts"),
+
+  ai: {
+    status: () => get<AiStatus>("/ai/status"),
+    conversations: () => get<AiConversationListItem[]>("/ai/conversations"),
+    createConversation: (mode: AiMode = "chat") => post<AiConversation>("/ai/conversations", { mode }),
+    conversation: (id: string) => get<AiConversation>(`/ai/conversations/${id}`),
+    deleteConversation: (id: string) => del(`/ai/conversations/${id}`),
+    send: (
+      id: string,
+      b: { text: string; language: AiLanguage; page_event_id?: string | null; mode?: AiMode | null },
+      idempotencyKey: string,
+    ) =>
+      post<AiTurn>(
+        `/ai/conversations/${id}/messages`,
+        { ...b, page_event_id: b.page_event_id || null },
+        { "Idempotency-Key": idempotencyKey },
+      ),
+    voice: (
+      id: string,
+      audio: Blob,
+      b: { language: AiLanguage; page_event_id?: string | null; mode?: AiMode | null },
+      idempotencyKey: string,
+      signal?: AbortSignal,
+    ) => {
+      const f = new FormData();
+      f.append("audio", audio, "speech.wav");
+      f.append("language", b.language);
+      if (b.page_event_id) f.append("page_event_id", b.page_event_id);
+      if (b.mode) f.append("mode", b.mode);
+      return postForm<AiTurn>(`/ai/conversations/${id}/voice`, f, {
+        headers: { "Idempotency-Key": idempotencyKey },
+        signal,
+      });
+    },
+    tts: (b: { text: string; language: AiLanguage; conversation_id?: string | null }, signal?: AbortSignal) =>
+      getBlob("POST", "/ai/tts", b, signal),
+    drafts: (q?: { status?: "open" | "all"; conversation_id?: string }) => get<AiDraft[]>("/ai/drafts", q),
+    patchDraft: (id: string, version: number, changes: Record<string, unknown>) =>
+      patch<AiDraft>(`/ai/drafts/${id}`, { version, changes }),
+    confirm: (items: { id: string; version: number }[]) => post<AiConfirmResult>("/ai/drafts/confirm", { items }),
+    cancelDraft: (id: string) => post<AiDraft>(`/ai/drafts/${id}/cancel`),
+    scanReceipt: (file: File, eventId?: string | null) => {
+      const f = new FormData();
+      f.append("file", file, file.name);
+      if (eventId) f.append("event_id", eventId);
+      return postForm<AiReceiptResult>("/ai/receipts", f);
+    },
+    documentFile: (id: string) => getBlob("GET", `/ai/documents/${id}/file`),
+    documentsForTxn: (txnId: string) =>
+      get<{ id: string; filename: string; content_type: string }[]>(`/ai/documents/by-transaction/${txnId}`),
+    dailyReview: (on?: string) => get<AiDailyReview>("/ai/daily-review", { on }),
+    usage: (q?: { date_from?: string; date_to?: string }) => get<AiUsage>("/ai/usage", q),
+  },
 };

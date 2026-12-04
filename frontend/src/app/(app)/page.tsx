@@ -5,7 +5,8 @@ import { ArrowDownLeft, ArrowUpRight, PartyPopper, UserPlus, Wallet, Store } fro
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
-import { cn, formatCompact, formatDate, formatINR, pct, relDays, titleCase, todayISO } from "@/lib/format";
+import { fmt, relDaysT, tEnum } from "@/i18n/dict";
+import { cn, formatCompact, formatDate, formatINR, pct, todayISO } from "@/lib/format";
 import { useLookups } from "@/lib/queries";
 import { useSession } from "@/lib/session";
 import { useEntry } from "@/components/forms/EntryProvider";
@@ -78,8 +79,8 @@ export default function DashboardPage() {
             <Input type="date" className="h-9 w-40" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
           </div>
         )}
-        <Select className="h-9 w-56" value={eventId} onChange={(e) => setEventId(e.target.value)} aria-label="Filter by event">
-          <option value="">All events</option>
+        <Select className="h-9 w-56" value={eventId} onChange={(e) => setEventId(e.target.value)} aria-label={t("dash.filterByEvent")}>
+          <option value="">{t("common.allEvents")}</option>
           {L.events.map((e) => (
             <option key={e.id} value={e.id}>{e.name}</option>
           ))}
@@ -110,7 +111,7 @@ export default function DashboardPage() {
               label={`${t("money.cash")} + ${t("money.bank")}`}
               value={formatCompact(d.totals.cash_balance_paise + d.totals.bank_balance_paise)}
               tone="brand"
-              sub={`${formatCompact(d.totals.cash_balance_paise)} cash · ${formatCompact(d.totals.bank_balance_paise)} bank`}
+              sub={fmt(t("dash.cashBankSub"), { cash: formatCompact(d.totals.cash_balance_paise), bank: formatCompact(d.totals.bank_balance_paise) })}
             />
           </div>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -118,7 +119,7 @@ export default function DashboardPage() {
               <Stat
                 label={t("money.toReceive")}
                 value={formatCompact(d.totals.to_receive_paise)}
-                sub={`${formatCompact(d.totals.client_advances_paise)} advances held`}
+                sub={fmt(t("dash.advancesHeld"), { amt: formatCompact(d.totals.client_advances_paise) })}
               />
             </Link>
             <Link href="/reports?tab=payable">
@@ -126,21 +127,25 @@ export default function DashboardPage() {
                 label={t("money.toPay")}
                 value={formatCompact(d.totals.to_pay_paise)}
                 tone={d.totals.to_pay_paise > 0 ? "neg" : undefined}
-                sub={`${formatCompact(d.totals.vendor_advances_paise)} advances given`}
+                sub={fmt(t("dash.advancesGiven"), { amt: formatCompact(d.totals.vendor_advances_paise) })}
               />
             </Link>
             <Link href="/events">
-              <Stat label="Active events" value={d.totals.active_events} sub={`${d.totals.pipeline_events} enquiries in pipeline`} />
+              <Stat label={t("dash.activeEvents")} value={d.totals.active_events} sub={fmt(t("dash.pipelineSub"), { n: d.totals.pipeline_events })} />
             </Link>
             <Link href="/calendar">
-              <Stat label="Upcoming events" value={d.totals.upcoming_events} sub={d.upcoming_events[0] ? `Next: ${d.upcoming_events[0].name}` : "None scheduled"} />
+              <Stat
+                label={t("dash.upcomingEvents")}
+                value={d.totals.upcoming_events}
+                sub={d.upcoming_events[0] ? fmt(t("dash.next"), { name: d.upcoming_events[0].name }) : t("dash.noneScheduled")}
+              />
             </Link>
           </div>
 
           <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
             <Card className="p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <Label>Money in vs out · by month</Label>
+                <Label>{t("dash.inVsOut")}</Label>
                 <div className="flex gap-4 text-[13px] text-muted">
                   <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-brand" />{t("money.in")}</span>
                   <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-[#B8BCC8]" />{t("money.out")}</span>
@@ -153,18 +158,18 @@ export default function DashboardPage() {
               />
             </Card>
             <Card className="p-6">
-              <Label>Where the money went</Label>
+              <Label>{t("dash.whereMoneyWent")}</Label>
               {d.expense_by_category.length === 0 ? (
-                <div className="mt-6 text-[15px] text-muted">No expenses in this period.</div>
+                <div className="mt-6 text-[15px] text-muted">{t("dash.noExpenses")}</div>
               ) : (
                 <div className="mt-5 flex flex-col items-center gap-6 sm:flex-row xl:flex-col 2xl:flex-row">
                   <Donut
-                    data={topN(d.expense_by_category).map((c) => ({ name: c.name, value: c.amount_paise }))}
+                    data={topN(d.expense_by_category, t("dash.others")).map((c) => ({ name: c.name, value: c.amount_paise }))}
                     centerValue={formatCompact(d.totals.expenses_paise)}
-                    centerLabel="spent"
+                    centerLabel={t("dash.spentCenter")}
                   />
                   <div className="w-full flex-1">
-                    <Legend items={topN(d.expense_by_category).map((c) => ({ label: c.name, value: formatCompact(c.amount_paise), sub: pct(c.share_bp) }))} />
+                    <Legend items={topN(d.expense_by_category, t("dash.others")).map((c) => ({ label: c.name, value: formatCompact(c.amount_paise), sub: pct(c.share_bp) }))} />
                   </div>
                 </div>
               )}
@@ -174,7 +179,7 @@ export default function DashboardPage() {
           <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
             <Card className="p-6">
               <div className="mb-4 flex items-center justify-between">
-                <Label>Revenue vs expenses · by month</Label>
+                <Label>{t("dash.revVsExp")}</Label>
               </div>
               <MonthlyBars
                 data={d.monthly}
@@ -184,7 +189,7 @@ export default function DashboardPage() {
               />
             </Card>
             <Card className="p-6">
-              <Label>Cash & bank</Label>
+              <Label>{t("dash.cashBank")}</Label>
               <ul className="mt-5 space-y-3">
                 {d.money_accounts.map((a) => (
                   <li key={a.account_id} className="flex items-center justify-between text-[15px]">
@@ -198,11 +203,11 @@ export default function DashboardPage() {
 
           <Card className="overflow-hidden">
             <div className="flex items-center justify-between px-6 pt-6">
-              <Label>Event profit · active & completed</Label>
-              <Link href="/reports?tab=events" className="text-[14px] font-semibold text-brand">All events →</Link>
+              <Label>{t("dash.eventProfit")}</Label>
+              <Link href="/reports?tab=events" className="text-[14px] font-semibold text-brand">{t("dash.allEventsLink")}</Link>
             </div>
             {d.event_profitability.length === 0 ? (
-              <div className="p-6"><EmptyState title="No events yet" action={<button className="font-semibold text-brand" onClick={() => entry.openEvent()}>Create your first event</button>} /></div>
+              <div className="p-6"><EmptyState title={t("common.noEventsYet")} action={<button className="font-semibold text-brand" onClick={() => entry.openEvent()}>{t("dash.createFirstEvent")}</button>} /></div>
             ) : (
               <ul className="mt-3 divide-y divide-line">
                 {d.event_profitability.map((e) => {
@@ -213,19 +218,19 @@ export default function DashboardPage() {
                         <div className="min-w-0">
                           <div className="truncate text-[15.5px] font-semibold">{e.name}</div>
                           <div className="text-[13.5px] text-muted">
-                            {titleCase(e.status)} {e.start_date && `· ${formatDate(e.start_date)}`} {e.client_name && `· ${e.client_name}`}
+                            {tEnum(t, "eventStatus", e.status)} {e.start_date && `· ${formatDate(e.start_date)}`} {e.client_name && `· ${e.client_name}`}
                           </div>
                         </div>
                         <div className="hidden text-right sm:block">
-                          <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-muted">Revenue</div>
+                          <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-muted">{t("money.revenue")}</div>
                           <Money paise={f.revenue_paise} compact className="text-[15px]" />
                         </div>
                         <div className="hidden text-right sm:block">
-                          <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-muted">Spent</div>
+                          <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-muted">{t("common.spent")}</div>
                           <Money paise={f.expenses_paise} compact className="text-[15px]" />
                         </div>
                         <div className="text-right">
-                          <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-muted">Profit · {pct(f.margin_bp)}</div>
+                          <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-muted">{t("money.profit")} · {pct(f.margin_bp)}</div>
                           <Money paise={f.profit_paise} compact tone="auto" className="text-[16px] font-bold" />
                         </div>
                       </Link>
@@ -238,9 +243,9 @@ export default function DashboardPage() {
 
           <div className="grid gap-6 lg:grid-cols-2">
             <Card className="p-6">
-              <Label>Upcoming events</Label>
+              <Label>{t("dash.upcomingEvents")}</Label>
               {d.upcoming_events.length === 0 ? (
-                <div className="mt-5 text-[15px] text-muted">Nothing scheduled.</div>
+                <div className="mt-5 text-[15px] text-muted">{t("dash.nothingScheduled")}</div>
               ) : (
                 <ul className="mt-4 divide-y divide-line">
                   {d.upcoming_events.map((e) => (
@@ -248,11 +253,11 @@ export default function DashboardPage() {
                       <Link href={`/events/${e.id}`} className="flex items-center justify-between gap-3 py-3">
                         <div className="min-w-0">
                           <div className="truncate text-[15.5px] font-semibold">{e.name}</div>
-                          <div className="text-[13.5px] text-muted">{e.venue || e.city || titleCase(e.event_type)}</div>
+                          <div className="text-[13.5px] text-muted">{e.venue || e.city || tEnum(t, "eventType", e.event_type)}</div>
                         </div>
                         <div className="text-right">
                           <div className="text-[15px] font-semibold">{formatDate(e.start_date)}</div>
-                          <div className="font-mono text-[12px] text-muted">{e.start_date && relDays(e.start_date)}</div>
+                          <div className="font-mono text-[12px] text-muted">{e.start_date && relDaysT(t, e.start_date)}</div>
                         </div>
                       </Link>
                     </li>
@@ -262,18 +267,17 @@ export default function DashboardPage() {
             </Card>
             <Card className="p-6">
               <div className="flex items-center justify-between">
-                <Label>Payments due · next 2 weeks</Label>
+                <Label>{t("dash.paymentsDue")}</Label>
               </div>
               {d.deadlines.length === 0 ? (
-                <div className="mt-5 text-[15px] text-muted">Nothing due. </div>
+                <div className="mt-5 text-[15px] text-muted">{t("dash.nothingDue")}</div>
               ) : (
                 <ul className="mt-4 divide-y divide-line">
                   {d.deadlines.map((r) => (
                     <li key={r.txn_id} className="flex items-center justify-between gap-3 py-3">
                       <div className="min-w-0">
                         <div className="truncate text-[15px] font-semibold">
-                          {r.side === "receive" ? "Collect from " : "Pay "}
-                          {r.party_name ?? "—"}
+                          {fmt(t(r.side === "receive" ? "dash.collectFrom" : "dash.payTo"), { name: r.party_name ?? "—" })}
                         </div>
                         <div className="truncate text-[13.5px] text-muted">
                           {[r.event_name, r.category_name, r.description].filter(Boolean).join(" · ")}
@@ -282,7 +286,7 @@ export default function DashboardPage() {
                       <div className="text-right">
                         <Money paise={r.outstanding_paise} className={cn("text-[15px] font-bold", r.side === "receive" ? "text-pos" : "text-ink")} />
                         <div className={cn("text-[12.5px]", r.days_overdue > 0 ? "text-neg" : "text-muted")}>
-                          {r.days_overdue > 0 ? `${r.days_overdue}d overdue` : `due ${relDays(r.due)}`}
+                          {r.days_overdue > 0 ? fmt(t("dash.daysOverdue"), { n: r.days_overdue }) : fmt(t("dash.dueWhen"), { when: relDaysT(t, r.due) })}
                         </div>
                       </div>
                     </li>
@@ -294,14 +298,14 @@ export default function DashboardPage() {
 
           {d.budget_alerts.length > 0 && (
             <Card className="p-6">
-              <Label dot="warn">Budget alerts</Label>
+              <Label dot="warn">{t("dash.budgetAlerts")}</Label>
               <ul className="mt-4 space-y-4">
                 {d.budget_alerts.map((a) => (
                   <li key={a.event_id}>
                     <Link href={`/events/${a.event_id}`} className="block">
                       <div className="mb-1.5 flex items-center justify-between text-[15px]">
                         <span className="font-semibold">
-                          {a.event_name} <Badge tone={a.level === "over" ? "neg" : "warn"}>{a.level === "over" ? "Over budget" : "Near budget"}</Badge>
+                          {a.event_name} <Badge tone={a.level === "over" ? "neg" : "warn"}>{a.level === "over" ? t("common.overBudget") : t("common.nearBudget")}</Badge>
                         </span>
                         <span className="text-muted num">
                           {formatCompact(a.spent_paise)} / {formatCompact(a.budget_paise)} · {pct(a.used_bp)}
@@ -317,12 +321,12 @@ export default function DashboardPage() {
 
           <Card className="overflow-hidden">
             <div className="flex items-center justify-between px-6 pt-6">
-              <Label>Recent entries</Label>
-              <Link href="/transactions" className="text-[14px] font-semibold text-brand">All transactions →</Link>
+              <Label>{t("dash.recent")}</Label>
+              <Link href="/transactions" className="text-[14px] font-semibold text-brand">{t("dash.allTxns")}</Link>
             </div>
             {d.recent_transactions.length === 0 ? (
               <div className="p-6">
-                <EmptyState title="No entries yet" sub="Add your first expense or payment — it takes seconds." />
+                <EmptyState title={t("common.noEntriesYet")} sub={t("dash.noEntriesSub")} />
               </div>
             ) : (
               <ul className="mt-3 divide-y divide-line">
@@ -338,7 +342,7 @@ export default function DashboardPage() {
   );
 }
 
-function topN<T extends { name: string; amount_paise: number; share_bp: number }>(rows: T[], n = 6) {
+function topN<R extends { name: string; amount_paise: number; share_bp: number }>(rows: R[], othersLabel: string, n = 6) {
   if (rows.length <= n) return rows;
   const head = rows.slice(0, n - 1);
   const rest = rows.slice(n - 1);
@@ -346,7 +350,7 @@ function topN<T extends { name: string; amount_paise: number; share_bp: number }
     ...head,
     {
       ...rest[0],
-      name: "Others",
+      name: othersLabel,
       amount_paise: rest.reduce((a, r) => a + r.amount_paise, 0),
       share_bp: rest.reduce((a, r) => a + r.share_bp, 0),
     },

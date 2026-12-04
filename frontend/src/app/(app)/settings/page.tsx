@@ -11,21 +11,25 @@ import {
   MoneyAccountsTab,
   TeamTab,
 } from "@/components/settings/SettingsTabs";
+import { AiUsageTab } from "@/components/settings/AiUsageTab";
+import { useAiT } from "@/i18n/ai";
 
-type Tab = "business" | "display" | "money" | "categories" | "team" | "businesses";
+type Tab = "business" | "display" | "money" | "categories" | "team" | "ai" | "businesses";
 
 export default function SettingsPage() {
   const { t } = useSession();
   const can = useCan();
+  const aiT = useAiT();
   const [tab, setTab] = useState<Tab>("business");
 
   const options: { value: Tab; label: string }[] = [
-    { value: "business", label: "Business" },
-    { value: "display", label: "Display" },
-    ...(can.manageAccounts ? [{ value: "money" as const, label: "Cash & bank" }] : []),
-    { value: "categories", label: "Categories" },
-    ...(can.manageOrg ? [{ value: "team" as const, label: "Team" }] : []),
-    { value: "businesses", label: "Businesses" },
+    { value: "business", label: t("settings.tab.business") },
+    { value: "display", label: t("settings.tab.display") },
+    ...(can.manageAccounts ? [{ value: "money" as const, label: t("dash.cashBank") }] : []),
+    { value: "categories", label: t("settings.tab.categories") },
+    ...(can.manageOrg ? [{ value: "team" as const, label: t("settings.tab.team") }] : []),
+    ...(can.manageOrg ? [{ value: "ai" as const, label: aiT("ai.usage.title") }] : []),
+    { value: "businesses", label: t("settings.tab.businesses") },
   ];
   const active: Tab = options.some((o) => o.value === tab) ? tab : "business";
 
@@ -39,6 +43,7 @@ export default function SettingsPage() {
         {active === "money" && <MoneyAccountsTab />}
         {active === "categories" && <CategoriesSettingsTab />}
         {active === "team" && <TeamTab />}
+        {active === "ai" && <AiUsageTab />}
         {active === "businesses" && <BusinessesTab />}
       </div>
     </div>

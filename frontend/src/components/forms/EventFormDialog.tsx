@@ -4,8 +4,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
-import { titleCase } from "@/lib/format";
+import { fmt } from "@/i18n/dict";
 import { useLookups } from "@/lib/queries";
+import { useSession } from "@/lib/session";
 import { EVENT_STATUSES, EVENT_TYPES, type EventDetail, type EventStatus, type EventType } from "@/lib/types";
 import { Button, Dialog, Field, Input, MoneyInput, Select, Textarea, useToast } from "@/components/ui";
 
@@ -20,6 +21,7 @@ export function EventFormDialog({
   editing?: EventDetail | null;
   preset?: { client_id?: string; status?: EventStatus };
 }) {
+  const { t } = useSession();
   const L = useLookups();
   const qc = useQueryClient();
   const toast = useToast();
@@ -43,10 +45,10 @@ export function EventFormDialog({
 
   const save = useMutation({
     mutationFn: async () => {
-      if (name.trim().length < 2) throw new Error("Give the event a name");
+      if (name.trim().length < 2) throw new Error(t("eventForm.nameRequired"));
       let cid = clientId || null;
       if (clientId === "__new") {
-        if (!newClient.trim()) throw new Error("Enter the new client's name");
+        if (!newClient.trim()) throw new Error(t("eventForm.newClientRequired"));
         cid = (await api.createClient({ name: newClient.trim() })).id;
       }
       const body = {
@@ -71,88 +73,88 @@ export function EventFormDialog({
     },
     onSuccess: async (ev) => {
       await Promise.all(["events", "event", "dashboard", "clients"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
-      toast(editing ? "Event updated" : `Event “${ev.name}” created`);
+      toast(editing ? t("eventForm.updated") : fmt(t("eventForm.created"), { name: ev.name }));
       onOpenChange(false);
       if (!editing) router.push(`/events/${ev.id}`);
     },
-    onError: (e) => setError(e instanceof Error ? e.message : "Could not save"),
+    onError: (e) => setError(e instanceof Error ? e.message : t("common.couldNotSave")),
   });
 
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={editing ? "Edit event" : "Create event"}
-      description={editing ? undefined : "Only the name is needed now — add the rest whenever you like."}
+      title={editing ? t("eventForm.editTitle") : t("action.createEvent")}
+      description={editing ? undefined : t("eventForm.desc")}
       footer={
         <Button loading={save.isPending} onClick={() => save.mutate()}>
-          {editing ? "Save changes" : "Create event"}
+          {editing ? t("common.saveChanges") : t("action.createEvent")}
         </Button>
       }
     >
       <div className="space-y-5">
-        <Field label="Event name" required>
-          <Input autoFocus value={name} onChange={(ev) => setName(ev.target.value)} placeholder="e.g. Sharma Wedding" />
+        <Field label={t("eventForm.name")} required>
+          <Input autoFocus value={name} onChange={(ev) => setName(ev.target.value)} placeholder={t("eventForm.namePh")} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Type">
+          <Field label={t("common.type")}>
             <Select value={type} onChange={(e) => setType(e.target.value as EventType)}>
-              {EVENT_TYPES.map((t) => (
-                <option key={t} value={t}>{titleCase(t)}</option>
+              {EVENT_TYPES.map((et) => (
+                <option key={et} value={et}>{t(`eventType.${et}`)}</option>
               ))}
             </Select>
           </Field>
-          <Field label="Status">
+          <Field label={t("common.status")}>
             <Select value={status} onChange={(e) => setStatus(e.target.value as EventStatus)}>
               {EVENT_STATUSES.map((s) => (
-                <option key={s} value={s}>{titleCase(s)}</option>
+                <option key={s} value={s}>{t(`eventStatus.${s}`)}</option>
               ))}
             </Select>
           </Field>
         </div>
-        <Field label="Client">
+        <Field label={t("common.client")}>
           <Select value={clientId} onChange={(e) => setClientId(e.target.value)}>
-            <option value="">No client yet</option>
-            <option value="__new">+ New client…</option>
+            <option value="">{t("events.noClientYet")}</option>
+            <option value="__new">{t("eventForm.newClient")}</option>
             {L.clients.map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
           </Select>
           {clientId === "__new" && (
-            <Input className="mt-2" placeholder="Client name" value={newClient} onChange={(e) => setNewClient(e.target.value)} />
+            <Input className="mt-2" placeholder={t("eventForm.clientName")} value={newClient} onChange={(e) => setNewClient(e.target.value)} />
           )}
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Contract value" hint="What the client will pay you in total">
+          <Field label={t("event.contractValue")} hint={t("eventForm.contractHint")}>
             <MoneyInput value={contract} onChange={setContract} />
           </Field>
-          <Field label="Spending budget" hint="What you plan to spend on vendors">
+          <Field label={t("eventForm.budget")} hint={t("eventForm.budgetHint")}>
             <MoneyInput value={budget} onChange={setBudget} />
           </Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Start date">
+          <Field label={t("eventForm.start")}>
             <Input type="date" value={start} onChange={(e) => setStart(e.target.value)} />
           </Field>
-          <Field label="End date">
+          <Field label={t("eventForm.end")}>
             <Input type="date" value={end} min={start || undefined} onChange={(e) => setEnd(e.target.value)} />
           </Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Venue" className="sm:col-span-2">
+          <Field label={t("common.venue")} className="sm:col-span-2">
             <Input value={venue} onChange={(e) => setVenue(e.target.value)} />
           </Field>
-          <Field label="Guests">
+          <Field label={t("common.guests")}>
             <Input inputMode="numeric" value={guests} onChange={(e) => setGuests(e.target.value.replace(/\D/g, ""))} />
           </Field>
         </div>
-        <Field label="City">
+        <Field label={t("common.city")}>
           <Input value={city} onChange={(e) => setCity(e.target.value)} />
         </Field>
-        <Field label="Other names for this event" hint="Comma-separated nicknames, e.g. “Sharma ki shaadi” — helps search and the voice assistant">
+        <Field label={t("eventForm.aliases")} hint={t("eventForm.aliasesHint")}>
           <Input value={aliases} onChange={(e) => setAliases(e.target.value)} />
         </Field>
-        <Field label="Notes">
+        <Field label={t("common.notes")}>
           <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
         {error && <div className="rounded-xl bg-neg-soft px-4 py-3 text-[14px] font-medium text-neg">{error}</div>}

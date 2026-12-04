@@ -2,13 +2,16 @@
 
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Repeat } from "lucide-react";
 import Link from "next/link";
-import { cn, formatDate, formatINR, titleCase } from "@/lib/format";
+import { fmt, type T } from "@/i18n/dict";
+import { cn, formatDate, formatINR } from "@/lib/format";
+import { useSession } from "@/lib/session";
 import type { Txn, TxnKind } from "@/lib/types";
 import { Badge } from "@/components/ui";
 
 export const IN_KINDS: TxnKind[] = ["income", "payment_in", "refund_in"];
 export const OUT_KINDS: TxnKind[] = ["expense", "payment_out", "refund_out"];
 
+/** English labels (kept for CSV/exports). UI should use `kindLabel(t, kind)`. */
 export const KIND_LABEL: Record<TxnKind, string> = {
   expense: "Expense",
   income: "Income",
@@ -22,28 +25,34 @@ export const KIND_LABEL: Record<TxnKind, string> = {
   opening_balance: "Opening balance",
 };
 
+export function kindLabel(tr: T | undefined, k: TxnKind): string {
+  return tr ? tr(`kind.${k}`) : KIND_LABEL[k];
+}
+
 export function direction(k: TxnKind): "in" | "out" | "neutral" {
   if (IN_KINDS.includes(k)) return "in";
   if (OUT_KINDS.includes(k)) return "out";
   return "neutral";
 }
 
-export function txnTitle(t: Txn): string {
+/** Pass `tr` (the session translator) to get labels in the current language. */
+export function txnTitle(t: Txn, tr?: T): string {
   if (t.description) return t.description;
-  if (t.kind === "expense" || t.kind === "income") return t.category_name ?? KIND_LABEL[t.kind];
+  if (t.kind === "expense" || t.kind === "income") return t.category_name ?? kindLabel(tr, t.kind);
   if (t.kind === "transfer") return `${t.money_account_name ?? "—"} → ${t.to_money_account_name ?? "—"}`;
-  return KIND_LABEL[t.kind];
+  return kindLabel(tr, t.kind);
 }
 
 export function TxnRow({ t, href }: { t: Txn; href?: string }) {
+  const { t: tr } = useSession();
   const dir = direction(t.kind);
   const Icon = dir === "in" ? ArrowDownLeft : dir === "out" ? ArrowUpRight : t.kind === "transfer" ? ArrowLeftRight : Repeat;
   const party = t.client_name || t.vendor_name;
   const sub = [
-    t.kind !== "expense" && t.kind !== "income" ? KIND_LABEL[t.kind] : t.category_name,
+    t.kind !== "expense" && t.kind !== "income" ? kindLabel(tr, t.kind) : t.category_name,
     t.event_name,
     party,
-    t.payment_method && titleCase(t.payment_method === "bank_transfer" ? "bank" : t.payment_method),
+    t.payment_method && tr(`method.${t.payment_method}`),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -64,12 +73,12 @@ export function TxnRow({ t, href }: { t: Txn; href?: string }) {
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className={cn("truncate text-[15.5px] font-semibold", t.status === "reversed" && "line-through")}>{txnTitle(t)}</span>
-            {t.status === "draft" && <Badge tone="warn">Draft</Badge>}
-            {t.status === "reversed" && <Badge>Undone</Badge>}
+            <span className={cn("truncate text-[15.5px] font-semibold", t.status === "reversed" && "line-through")}>{txnTitle(t, tr)}</span>
+            {t.status === "draft" && <Badge tone="warn">{tr("common.draft")}</Badge>}
+            {t.status === "reversed" && <Badge>{tr("txn.undone")}</Badge>}
             {t.outstanding_paise != null && t.outstanding_paise > 0 && (
               <Badge tone={t.kind === "expense" ? "neg" : "brand"}>
-                {formatINR(t.outstanding_paise)} {t.kind === "expense" ? "to pay" : "to receive"}
+                {fmt(tr(t.kind === "expense" ? "txn.toPayBadge" : "txn.toReceiveBadge"), { amt: formatINR(t.outstanding_paise) })}
               </Badge>
             )}
           </div>

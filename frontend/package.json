@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/lib/format.test.ts"
+    "test": "node --test src/lib/format.test.ts src/lib/voice/wav.test.ts"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.3.1",
