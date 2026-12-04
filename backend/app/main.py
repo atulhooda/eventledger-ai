@@ -1,0 +1,109 @@
+import logging
+import time
+from collections import defaultdict, deque
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from app.api import events, masters, org, reports, transactions
+from app.core.config import get_settings
+from app.core.db import get_engine
+from app.core.errors import AppError
+
+log = logging.getLogger("engageo")
+settings = get_settings()
+
+app = FastAPI(title=f"{settings.app_name} API", version="0.1.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["Authorization", "Content-Type", "X-Org-Id", "Idempotency-Key"],
+)
+
+# Simple per-client sliding-window rate limit. In-process: fine for a single Railway
+# instance; swap for Redis if the API is scaled horizontally.
+_hits: dict[str, deque[float]] = defaultdict(deque)
+
+
+@app.middleware("http")
+async def rate_limit(request: Request, call_next: Any) -> Any:
+    limit = settings.rate_limit_per_minute
+    if limit > 0 and request.url.path.startswith("/api/"):
+        key = request.headers.get("authorization") or (
+            request.client.host if request.client else "anon"
+        )
+        now = time.monotonic()
+        q = _hits[key]
+        while q and now - q[0] > 60:
+            q.popleft()
+        if len(q) >= limit:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "error": {
+                        "code": "rate_limited",
+                        "message": "Too many requests. Please slow down.",
+                    }
+                },
+            )
+        q.append(now)
+    return await call_next(request)
+
+
+@app.exception_handler(AppError)
+async def app_error(_: Request, exc: AppError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": {"code": exc.code, "message": exc.message, "details": exc.details}},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+    errs = exc.errors()
+    first = errs[0] if errs else {}
+    field = ".".join(str(p) for p in first.get("loc", [])[1:])
+    msg = f"{field}: {first.get('msg')}" if field else str(first.get("msg", "Invalid input"))
+    return JSONResponse(
+        status_code=422,
+        content={
+            "error": {
+                "code": "validation_failed",
+                "message": msg,
+                "details": [{"loc": e.get("loc"), "msg": e.get("msg")} for e in errs],
+            }
+        },
+    )
+
+
+@app.exception_handler(IntegrityError)
+async def integrity_error(_: Request, exc: IntegrityError) -> JSONResponse:
+    log.warning("integrity error: %s", exc.orig)
+    return JSONResponse(
+        status_code=409,
+        content={
+            "error": {
+                "code": "conflict",
+                "message": "This conflicts with existing data or a ledger rule.",
+            }
+        },
+    )
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    with get_engine().connect() as c:
+        c.execute(text("select 1"))
+    return {"status": "ok", "auth_mode": settings.auth_mode}
+
+
+for r in (org.router, masters.router, events.router, transactions.router, reports.router):
+    app.include_router(r, prefix="/api/v1")
