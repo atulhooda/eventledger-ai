@@ -37,7 +37,17 @@ import type {
   Vendor,
 } from "./types";
 
-const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
+/**
+ * API origin. NEXT_PUBLIC_API_URL wins when set. Otherwise the separate FastAPI dev server on
+ * localhost:8000 during local development, and the site's own origin when deployed (Vercel
+ * serves the backend under /api on the same domain, see vercel.json).
+ */
+const BASE = (
+  process.env.NEXT_PUBLIC_API_URL ||
+  (typeof window !== "undefined" && !["localhost", "127.0.0.1"].includes(window.location.hostname)
+    ? ""
+    : "http://localhost:8000")
+).replace(/\/$/, "");
 
 export class ApiError extends Error {
   constructor(
