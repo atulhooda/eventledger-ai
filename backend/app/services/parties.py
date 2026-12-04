@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import OrgContext
 from app.core.errors import Conflict
 from app.models import Account, Client, Event, JournalEntry, JournalLine, Transaction, Vendor
-from app.schemas.core import ClientOut, Statement, StatementRow, VendorOut
+from app.schemas.core import ClientIn, ClientOut, Statement, StatementRow, VendorIn, VendorOut
 from app.services.common import audit, snapshot
 from app.services.transactions import KIND_LABEL
 
@@ -119,6 +119,22 @@ def search_filter(model: Any, q: str | None) -> Any:
         func.array_to_string(model.aliases, " ").ilike(like),
     ]
     return or_(*conds)
+
+
+def create_client(db: Session, ctx: OrgContext, body: ClientIn) -> Client:
+    c = Client(org_id=ctx.org_id, **body.model_dump())
+    db.add(c)
+    db.flush()
+    audit(db, ctx, "create", c)
+    return c
+
+
+def create_vendor(db: Session, ctx: OrgContext, body: VendorIn) -> Vendor:
+    v = Vendor(org_id=ctx.org_id, **body.model_dump())
+    db.add(v)
+    db.flush()
+    audit(db, ctx, "create", v)
+    return v
 
 
 def delete_party(db: Session, ctx: OrgContext, obj: Client | Vendor) -> None:

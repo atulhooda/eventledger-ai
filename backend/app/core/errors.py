@@ -34,3 +34,15 @@ class Conflict(AppError):
 class ValidationFailed(AppError):
     status_code = 422
     code = "validation_failed"
+
+
+class ServiceUnavailable(AppError):
+    """An external AI/speech provider is not configured or not answering."""
+
+    status_code = 503
+    code = "service_unavailable"
+
+
+class RateLimited(AppError):
+    status_code = 429
+    code = "rate_limited"

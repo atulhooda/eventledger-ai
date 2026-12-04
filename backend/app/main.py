@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app.api import events, masters, org, reports, transactions
+from app.api import ai, events, masters, org, reports, transactions
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.errors import AppError
@@ -105,5 +105,12 @@ def health() -> dict[str, str]:
     return {"status": "ok", "auth_mode": settings.auth_mode}
 
 
-for r in (org.router, masters.router, events.router, transactions.router, reports.router):
+for r in (
+    org.router,
+    masters.router,
+    events.router,
+    transactions.router,
+    reports.router,
+    ai.router,
+):
     app.include_router(r, prefix="/api/v1")

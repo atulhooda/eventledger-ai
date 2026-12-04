@@ -4,20 +4,28 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
-from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
+from alembic import command
+
 os.environ["AUTH_MODE"] = "dev"
 os.environ["ENVIRONMENT"] = "test"
 os.environ["RATE_LIMIT_PER_MINUTE"] = "0"
+# AI tests never touch real providers: keys are blanked and providers are mocked per test.
+os.environ["GEMINI_API_KEY"] = ""
+os.environ["SARVAM_API_KEY"] = ""
+os.environ["AI_RATE_LIMIT_PER_MINUTE"] = "0"
+os.environ["STORAGE_DIR"] = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "var", "test-uploads"
+)
 
-from app.core.config import get_settings  # noqa: E402
-from app.core.db import set_engine  # noqa: E402
-from app.main import app  # noqa: E402
-from app.models import User  # noqa: E402
+from app.core.config import get_settings
+from app.core.db import set_engine
+from app.main import app
+from app.models import User
 
 BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -41,9 +49,16 @@ def engine() -> Iterator[Engine]:
 def clean(engine: Engine) -> Iterator[None]:
     yield
     with engine.begin() as c:
-        tables = c.execute(text(
-            "select tablename from pg_tables where schemaname='public' "
-            "and tablename <> 'alembic_version'")).scalars().all()
+        tables = (
+            c.execute(
+                text(
+                    "select tablename from pg_tables where schemaname='public' "
+                    "and tablename <> 'alembic_version'"
+                )
+            )
+            .scalars()
+            .all()
+        )
         c.execute(text(f"TRUNCATE {', '.join(tables)} CASCADE"))
 
 
@@ -61,8 +76,14 @@ class Api:
             h["X-Org-Id"] = self.org_id
         return {**h, **(extra or {})}
 
-    def req(self, method: str, path: str, expect: int | None = None,
-            headers: dict[str, str] | None = None, **kw: Any) -> Any:
+    def req(
+        self,
+        method: str,
+        path: str,
+        expect: int | None = None,
+        headers: dict[str, str] | None = None,
+        **kw: Any,
+    ) -> Any:
         r = self.c.request(method, f"/api/v1{path}", headers=self.h(headers), **kw)
         if expect is not None:
             assert r.status_code == expect, f"{method} {path} -> {r.status_code}: {r.text}"
@@ -104,12 +125,19 @@ def client(engine: Engine) -> TestClient:
 
 @pytest.fixture
 def make_api(engine: Engine, client: TestClient) -> Callable[..., Api]:
-    def _make(email: str | None = None, org_name: str | None = "Test Events",
-              role_in: Api | None = None, role: str = "owner") -> Api:
+    def _make(
+        email: str | None = None,
+        org_name: str | None = "Test Events",
+        role_in: Api | None = None,
+        role: str = "owner",
+    ) -> Api:
         uid = uuid.uuid4()
         with engine.begin() as c:
-            c.execute(User.__table__.insert().values(
-                id=uid, email=email or f"{uid}@example.com", full_name="Test User"))
+            c.execute(
+                User.__table__.insert().values(
+                    id=uid, email=email or f"{uid}@example.com", full_name="Test User"
+                )
+            )
         api = Api(client, uid)
         if role_in is not None:
             role_in.post("/org/members", {"email": email or f"{uid}@example.com", "role": role})

@@ -22,8 +22,13 @@ def test_org_isolation(make_api: Callable[..., Api]) -> None:
     assert all(e["name"] != "Secret Wedding" for e in b.get("/events"))
     # cannot reference another org's records
     b.txn(expect=404, kind="expense", amount_paise=K, category_id=cat_a)
-    b.txn(expect=404, kind="expense", amount_paise=K, category_id=b.category("Venue"),
-          event_id=ev["id"])
+    b.txn(
+        expect=404,
+        kind="expense",
+        amount_paise=K,
+        category_id=b.category("Venue"),
+        event_id=ev["id"],
+    )
     # cannot switch into another org by header
     b.org_id = a.org_id
     b.get("/events", expect=404)

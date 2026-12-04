@@ -14,6 +14,7 @@ dependencies = [
     "pydantic-settings>=2.16.4",
     "pyjwt[crypto]>=2.15.1",
     "python-multipart>=0.0.34",
+    "rapidfuzz>=3.14.7",
     "sqlalchemy>=2.0",
     "uvicorn[standard]>=0.55.0",
 ]
@@ -32,6 +33,15 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
 ignore = ["B008", "RUF012"]
+
+[tool.ruff.lint.per-file-ignores]
+# Hindi/Marathi vocabulary and Indian typography are intentional here.
+"app/ai/*" = ["RUF001", "RUF002", "RUF003"]
+"app/ai/normalize.py" = ["RUF001", "RUF002", "RUF003", "E501"]
+"app/ai/matching.py" = ["RUF001", "RUF002", "RUF003", "E501"]
+"tests/*" = ["RUF001", "RUF002", "RUF003"]
+# Generated migrations keep long CHECK-constraint strings on one line.
+"alembic/versions/*" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"

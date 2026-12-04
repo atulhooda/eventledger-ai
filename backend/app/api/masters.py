@@ -245,10 +245,7 @@ def create_client(
     ctx: OrgContext = require(Permission.MANAGE_PARTIES),
     db: Session = Depends(get_db),
 ) -> ClientOut:
-    c = Client(org_id=ctx.org_id, **body.model_dump())
-    db.add(c)
-    db.flush()
-    audit(db, ctx, "create", c)
+    c = parties.create_client(db, ctx, body)
     return parties.clients_out(db, ctx, [c])[0]
 
 
@@ -323,10 +320,7 @@ def create_vendor(
     ctx: OrgContext = require(Permission.MANAGE_PARTIES),
     db: Session = Depends(get_db),
 ) -> VendorOut:
-    v = Vendor(org_id=ctx.org_id, **body.model_dump())
-    db.add(v)
-    db.flush()
-    audit(db, ctx, "create", v)
+    v = parties.create_vendor(db, ctx, body)
     return parties.vendors_out(db, ctx, [v])[0]
 
 
