@@ -1,8 +1,11 @@
+import os
 from collections.abc import Iterator
+from typing import Any
 
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 
@@ -13,7 +16,15 @@ _SessionLocal: sessionmaker[Session] | None = None
 def get_engine() -> Engine:
     global _engine, _SessionLocal
     if _engine is None:
-        _engine = create_engine(get_settings().database_url, pool_pre_ping=True, future=True)
+        url = get_settings().database_url
+        kwargs: dict[str, Any] = {"pool_pre_ping": True, "future": True}
+        # Serverless (Vercel): instances are short-lived, so don't hold a connection pool.
+        if os.environ.get("VERCEL"):
+            kwargs["poolclass"] = NullPool
+        # Supabase/PgBouncer transaction pooler (port 6543) cannot keep prepared statements.
+        if ":6543/" in url:
+            kwargs["connect_args"] = {"prepare_threshold": None}
+        _engine = create_engine(url, **kwargs)
         _SessionLocal = sessionmaker(bind=_engine, autoflush=False, expire_on_commit=False)
     return _engine
 

@@ -471,7 +471,14 @@ def test_cross_org_isolation(make_api: Callable[..., Api]) -> None:
 
 
 def _gemini(handler: Callable[[httpx.Request], httpx.Response], **kw: Any) -> GeminiProvider:
-    s = get_settings().model_copy(update={"gemini_api_key": "test-key", "ai_http_retries": 1, **kw})
+    s = get_settings().model_copy(
+        update={
+            "gemini_api_key": "test-key",
+            "ai_http_retries": 1,
+            "gemini_model": "gemini-3.8-flash",
+            **kw,
+        }
+    )
     return GeminiProvider(s, httpx.Client(transport=httpx.MockTransport(handler)))
 
 
