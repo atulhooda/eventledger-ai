@@ -1,0 +1,340 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  Bell,
+  CalendarDays,
+  ChevronsLeft,
+  ChevronsRight,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  PartyPopper,
+  Plus,
+  ReceiptIndianRupee,
+  Settings,
+  Store,
+  TrendingUp,
+  UserPlus,
+  Users,
+  Wallet,
+  X,
+} from "lucide-react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { api } from "@/lib/api";
+import { cn, formatINR, relDays } from "@/lib/format";
+import { useSession } from "@/lib/session";
+import { LANG_LABELS, type Key } from "@/i18n/dict";
+import type { Lang } from "@/lib/types";
+import { useEntry } from "@/components/forms/EntryProvider";
+import { Logo, LogoMark } from "./Logo";
+
+const NAV: { href: string; key: Key; icon: typeof LayoutDashboard }[] = [
+  { href: "/", key: "nav.dashboard", icon: LayoutDashboard },
+  { href: "/transactions", key: "nav.transactions", icon: ReceiptIndianRupee },
+  { href: "/events", key: "nav.events", icon: PartyPopper },
+  { href: "/clients", key: "nav.clients", icon: Users },
+  { href: "/vendors", key: "nav.vendors", icon: Store },
+  { href: "/calendar", key: "nav.calendar", icon: CalendarDays },
+  { href: "/reports", key: "nav.reports", icon: TrendingUp },
+  { href: "/settings", key: "nav.settings", icon: Settings },
+];
+
+function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onToggle?: () => void; onNavigate?: () => void }) {
+  const path = usePathname();
+  const { t, org, role, prefs, setPrefs, logout, me } = useSession();
+  const router = useRouter();
+  return (
+    <aside
+      className={cn(
+        "flex h-full flex-col bg-sidebar text-sidebar-ink transition-[width] duration-200",
+        collapsed ? "w-[76px]" : "w-[236px]",
+      )}
+    >
+      <div className="flex h-[60px] items-center justify-between border-b border-sidebar-line px-[18px]">
+        {collapsed ? <LogoMark /> : <Logo />}
+      </div>
+      <nav className="flex-1 overflow-y-auto px-2.5 pt-7">
+        {!collapsed && <div className="mb-3 px-3 font-mono text-[11.5px] uppercase tracking-[0.24em] text-[#8a8a8a]">{t("nav.workspace")}</div>}
+        <ul className="space-y-1.5">
+          {NAV.map(({ href, key, icon: Icon }) => {
+            const active = href === "/" ? path === "/" : path.startsWith(href);
+            return (
+              <li key={href}>
+                <Link
+                  href={href}
+                  onClick={onNavigate}
+                  title={collapsed ? t(key) : undefined}
+                  className={cn(
+                    "flex h-10 items-center gap-3 rounded-[10px] px-3 text-[15px] font-medium transition-colors",
+                    active
+                      ? "bg-brand text-white shadow-[0_0_22px_-2px_rgba(59,75,223,0.65)]"
+                      : "text-sidebar-ink hover:bg-white/[0.06] hover:text-white",
+                    collapsed && "justify-center px-0",
+                  )}
+                >
+                  <Icon className="size-[18px] shrink-0" strokeWidth={1.75} />
+                  {!collapsed && t(key)}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      {onToggle && (
+        <button
+          onClick={onToggle}
+          className="mx-2.5 mb-2 flex h-9 items-center justify-center gap-2 rounded-lg text-[13px] text-[#8a8a8a] hover:bg-white/5 hover:text-white"
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        >
+          {collapsed ? <ChevronsRight className="size-4" /> : <><ChevronsLeft className="size-4" /> Collapse</>}
+        </button>
+      )}
+      {!collapsed && (
+        <div className="space-y-3 border-t border-sidebar-line px-[18px] pb-4 pt-4">
+          <div>
+            <div className="truncate text-[15px] font-semibold text-white">{org?.name ?? "—"}</div>
+            <div className="truncate text-[13px] text-[#9a9a9a]">{org?.legal_name || org?.city || me?.email}</div>
+          </div>
+          <div className="flex overflow-hidden rounded-[10px] border border-[#3a3a3a] text-[13.5px]">
+            {(Object.keys(LANG_LABELS) as Lang[]).map((l) => (
+              <button
+                key={l}
+                onClick={() => setPrefs({ lang: l })}
+                className={cn("flex-1 py-1.5 transition-colors", prefs.lang === l ? "bg-brand text-white" : "text-sidebar-ink hover:bg-white/5")}
+              >
+                {LANG_LABELS[l]}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-between">
+            <button
+              onClick={() => router.push("/settings")}
+              className="rounded-[10px] border border-[#2e2e2e] px-3 py-1.5 text-[13px] text-sidebar-ink hover:border-[#444]"
+              title={me?.email}
+            >
+              {t("nav.iam")} <span className="font-semibold capitalize text-white">{role ?? "—"}</span>
+            </button>
+            <button onClick={() => void logout()} className="flex items-center gap-2 text-[13.5px] text-sidebar-ink hover:text-white">
+              <LogOut className="size-4" /> {t("nav.logout")}
+            </button>
+          </div>
+          <div className="flex items-center gap-2 pt-1 font-mono text-[11px] uppercase tracking-[0.24em] text-[#8a8a8a]">
+            <span className="size-1.5 rounded-full bg-brand" /> {t("nav.poweredBy")}
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+function subscribeTick(cb: () => void) {
+  const id = setInterval(cb, 15_000);
+  return () => clearInterval(id);
+}
+const minuteNow = () => Math.floor(Date.now() / 60_000) * 60_000;
+
+function Clock() {
+  const ts = useSyncExternalStore(subscribeTick, minuteNow, () => null);
+  const now = ts == null ? null : new Date(ts);
+  if (!now) return <span className="font-mono text-[12.5px] tracking-[0.22em]">&nbsp;</span>;
+  const s = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  })
+    .format(now)
+    .replace(/,(?=[^,]*$)/, "")
+    .toUpperCase();
+  return (
+    <span className="flex items-center gap-2.5 font-mono text-[12.5px] tracking-[0.22em] text-ink-2">
+      <span className="size-1.5 rounded-full bg-pos" />
+      {s}
+    </span>
+  );
+}
+
+function useOutside(ref: React.RefObject<HTMLElement | null>, onOut: () => void) {
+  useEffect(() => {
+    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onOut();
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, [ref, onOut]);
+}
+
+function Alerts() {
+  const { orgId } = useSession();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useOutside(ref, () => setOpen(false));
+  const q = useQuery({ queryKey: ["dashboard", orgId, "alerts"], queryFn: () => api.dashboard({ period: "month" }), enabled: !!orgId });
+  const items = [
+    ...(q.data?.budget_alerts ?? []).map((a) => ({
+      key: `b${a.event_id}`,
+      href: `/events/${a.event_id}`,
+      tone: a.level === "over" ? "neg" : "warn",
+      title: `${a.event_name} ${a.level === "over" ? "is over budget" : "is close to budget"}`,
+      sub: `${formatINR(a.spent_paise)} of ${formatINR(a.budget_paise)} spent`,
+    })),
+    ...(q.data?.deadlines ?? []).map((d) => ({
+      key: `d${d.txn_id}`,
+      href: d.side === "receive" ? `/clients/${d.party_id}` : `/vendors/${d.party_id}`,
+      tone: d.days_overdue > 0 ? "neg" : "brand",
+      title: `${d.side === "receive" ? "Collect" : "Pay"} ${formatINR(d.outstanding_paise)} ${d.side === "receive" ? "from" : "to"} ${d.party_name ?? "—"}`,
+      sub: d.days_overdue > 0 ? `${d.days_overdue} days overdue` : `due ${relDays(d.due)}`,
+    })),
+  ];
+  return (
+    <div className="relative" ref={ref}>
+      <button onClick={() => setOpen((o) => !o)} className="relative rounded-xl p-2.5 text-ink-2 hover:bg-black/5" aria-label="Alerts">
+        <Bell className="size-[20px]" strokeWidth={1.75} />
+        {items.length > 0 && <span className="absolute right-2 top-2 size-2 rounded-full bg-neg" />}
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            className="absolute right-0 top-12 z-40 w-[360px] max-w-[90vw] overflow-hidden rounded-2xl border border-line bg-card shadow-xl"
+          >
+            <div className="border-b border-line px-4 py-3 font-mono text-[11.5px] uppercase tracking-[0.22em] text-muted">Needs you</div>
+            {items.length === 0 ? (
+              <div className="px-4 py-6 text-[14.5px] text-muted">All clear — nothing due in the next two weeks.</div>
+            ) : (
+              <ul className="max-h-[60vh] divide-y divide-line overflow-y-auto">
+                {items.map((i) => (
+                  <li key={i.key}>
+                    <Link href={i.href} onClick={() => setOpen(false)} className="flex gap-3 px-4 py-3 hover:bg-card-soft">
+                      <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", i.tone === "neg" ? "bg-neg" : i.tone === "warn" ? "bg-warn" : "bg-brand")} />
+                      <span>
+                        <span className="block text-[14.5px] font-medium text-ink">{i.title}</span>
+                        <span className="block text-[13px] text-muted">{i.sub}</span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function NewEntry() {
+  const { t } = useSession();
+  const entry = useEntry();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useOutside(ref, () => setOpen(false));
+  const items: { label: string; icon: typeof Plus; run: () => void }[] = [
+    { label: t("action.addExpense"), icon: ArrowUpRight, run: () => entry.openTxn("expense") },
+    { label: t("action.recordIncome"), icon: ArrowDownLeft, run: () => entry.openTxn("income") },
+    { label: t("action.receivePayment"), icon: Wallet, run: () => entry.openTxn("payment_in") },
+    { label: t("action.makePayment"), icon: ArrowUpRight, run: () => entry.openTxn("payment_out") },
+    { label: t("action.transfer"), icon: ArrowLeftRight, run: () => entry.openTxn("transfer") },
+    { label: t("action.createEvent"), icon: PartyPopper, run: () => entry.openEvent() },
+    { label: t("action.addClient"), icon: UserPlus, run: () => entry.openParty("client") },
+    { label: t("action.addVendor"), icon: Store, run: () => entry.openParty("vendor") },
+  ];
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="flex h-11 items-center gap-2 rounded-2xl bg-brand px-5 text-[15px] font-semibold text-white shadow-[0_8px_24px_-8px_rgba(59,75,223,0.7)] hover:bg-brand-hover"
+      >
+        <Plus className="size-[18px]" strokeWidth={2.25} />
+        <span className="hidden sm:inline">{t("action.newEntry")}</span>
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.ul
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            className="absolute right-0 top-14 z-40 w-60 overflow-hidden rounded-2xl border border-line bg-card py-1.5 shadow-xl"
+          >
+            {items.map(({ label, icon: Icon, run }) => (
+              <li key={label}>
+                <button
+                  onClick={() => {
+                    setOpen(false);
+                    run();
+                  }}
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[14.5px] font-medium hover:bg-card-soft"
+                >
+                  <Icon className="size-4 text-muted" /> {label}
+                </button>
+              </li>
+            ))}
+          </motion.ul>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  // AppShell renders only client-side (after the session hydrates), so storage is safe here.
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("engageo.sidebar") === "collapsed");
+  const [mobile, setMobile] = useState(false);
+  const { org } = useSession();
+  const toggle = () =>
+    setCollapsed((c) => {
+      localStorage.setItem("engageo.sidebar", c ? "open" : "collapsed");
+      return !c;
+    });
+
+  return (
+    <div className="flex min-h-screen">
+      <div className="sticky top-0 hidden h-screen shrink-0 lg:block">
+        <Sidebar collapsed={collapsed} onToggle={toggle} />
+      </div>
+      <AnimatePresence>
+        {mobile && (
+          <>
+            <motion.div className="fixed inset-0 z-40 bg-black/50 lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMobile(false)} />
+            <motion.div className="fixed inset-y-0 left-0 z-50 lg:hidden" initial={{ x: -260 }} animate={{ x: 0 }} exit={{ x: -260 }} transition={{ type: "tween", duration: 0.2 }}>
+              <Sidebar collapsed={false} onNavigate={() => setMobile(false)} />
+              <button className="absolute right-3 top-4 text-white/70" onClick={() => setMobile(false)} aria-label="Close menu">
+                <X className="size-5" />
+              </button>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-[60px] items-center justify-between gap-3 border-b border-line bg-canvas/90 px-4 backdrop-blur sm:px-8">
+          <div className="flex items-center gap-3">
+            <button className="rounded-lg p-2 lg:hidden" onClick={() => setMobile(true)} aria-label="Open menu">
+              <Menu className="size-5" />
+            </button>
+            <Clock />
+            {org?.is_demo && (
+              <span className="hidden rounded-full bg-warn-soft px-2.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.18em] text-warn sm:inline">
+                Demo data
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <Alerts />
+            <NewEntry />
+          </div>
+        </header>
+        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-8 sm:px-8 sm:py-10">{children}</main>
+      </div>
+    </div>
+  );
+}

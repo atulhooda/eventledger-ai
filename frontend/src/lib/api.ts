@@ -1,0 +1,253 @@
+"use client";
+
+/** Typed client for the Engageo API. All requests go through `request()`. */
+
+import type {
+  Account,
+  AccountSum,
+  Category,
+  Client,
+  Dashboard,
+  EventDetail,
+  EventItem,
+  JournalEntryView,
+  Me,
+  Member,
+  MonthPoint,
+  CategoryAmount,
+  MoneyAccountBalance,
+  Org,
+  OutstandingRow,
+  Statement,
+  Task,
+  Txn,
+  TxnInput,
+  TxnPage,
+  Vendor,
+} from "./types";
+
+const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+type Session = { token: string | null; orgId: string | null };
+let session: Session = { token: null, orgId: null };
+let onUnauthorized: (() => void) | null = null;
+
+export function setSession(s: Partial<Session>) {
+  session = { ...session, ...s };
+}
+export function setUnauthorizedHandler(fn: () => void) {
+  onUnauthorized = fn;
+}
+
+type Query = Record<string, string | number | boolean | null | undefined | string[]>;
+
+function qs(q?: Query): string {
+  if (!q) return "";
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) {
+    if (v === undefined || v === null || v === "") continue;
+    if (Array.isArray(v)) v.forEach((x) => p.append(k, x));
+    else p.set(k, String(v));
+  }
+  const s = p.toString();
+  return s ? `?${s}` : "";
+}
+
+export async function request<T>(
+  method: string,
+  path: string,
+  opts: { body?: unknown; query?: Query; headers?: Record<string, string> } = {},
+): Promise<T> {
+  const headers: Record<string, string> = { ...opts.headers };
+  if (session.token) headers.Authorization = `Bearer ${session.token}`;
+  if (session.orgId) headers["X-Org-Id"] = session.orgId;
+  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/api/v1${path}${qs(opts.query)}`, {
+      method,
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, "network", "Cannot reach the server. Check your internet connection.");
+  }
+  if (res.status === 204) return undefined as T;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    if (res.status === 401) onUnauthorized?.();
+    const err = data?.error;
+    throw new ApiError(res.status, err?.code ?? "error", err?.message ?? `Request failed (${res.status})`);
+  }
+  return data as T;
+}
+
+const get = <T,>(path: string, query?: Query) => request<T>("GET", path, { query });
+const post = <T,>(path: string, body?: unknown, headers?: Record<string, string>) =>
+  request<T>("POST", path, { body: body ?? {}, headers });
+const patch = <T,>(path: string, body: unknown) => request<T>("PATCH", path, { body });
+const put = <T,>(path: string, body: unknown) => request<T>("PUT", path, { body });
+const del = (path: string) => request<void>("DELETE", path);
+
+export function newIdempotencyKey(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+export const api = {
+  me: () => get<Me>("/me"),
+  patchMe: (b: Partial<Pick<Me, "full_name" | "preferred_language">>) => patch<Me>("/me", b),
+  createOrg: (b: Partial<Org> & { name: string }) => post<Org>("/orgs", b),
+  org: () => get<Org>("/org"),
+  patchOrg: (b: Partial<Org>) => patch<Org>("/org", b),
+  members: () => get<Member[]>("/org/members"),
+  addMember: (b: { email: string; role: string }) => post<Member>("/org/members", b),
+  removeMember: (userId: string) => del(`/org/members/${userId}`),
+
+  accounts: (moneyOnly = false) => get<Account[]>("/accounts", { money_only: moneyOnly }),
+  addMoneyAccount: (b: {
+    name: string;
+    subtype: "cash" | "bank";
+    bank_name?: string | null;
+    account_number_last4?: string | null;
+  }) => post<Account>("/accounts/money", b),
+  patchAccount: (id: string, b: Partial<Account>) => patch<Account>(`/accounts/${id}`, b),
+  accountLedger: (id: string, q?: Query) =>
+    get<{
+      account: Account;
+      opening_paise: number;
+      closing_paise: number;
+      rows: {
+        entry_id: string;
+        date: string;
+        narration: string;
+        voucher_type: string;
+        source_txn_id: string | null;
+        debit_paise: number;
+        credit_paise: number;
+        balance_paise: number;
+        is_reversal: boolean;
+      }[];
+    }>(`/accounts/${id}/ledger`, q),
+
+  categories: (kind?: "expense" | "income", includeInactive = false) =>
+    get<Category[]>("/categories", { kind, include_inactive: includeInactive }),
+  addCategory: (b: { name: string; kind: "expense" | "income" }) => post<Category>("/categories", b),
+  patchCategory: (id: string, b: { name?: string; is_active?: boolean }) =>
+    patch<Category>(`/categories/${id}`, b),
+
+  clients: (q?: Query) => get<Client[]>("/clients", q),
+  client: (id: string) => get<Client>(`/clients/${id}`),
+  createClient: (b: Partial<Client> & { name: string }) => post<Client>("/clients", b),
+  patchClient: (id: string, b: Partial<Client>) => patch<Client>(`/clients/${id}`, b),
+  deleteClient: (id: string) => del(`/clients/${id}`),
+  clientStatement: (id: string) => get<Statement>(`/clients/${id}/statement`),
+  clientEvents: (id: string) => get<EventItem[]>(`/clients/${id}/events`),
+
+  vendors: (q?: Query) => get<Vendor[]>("/vendors", q),
+  vendor: (id: string) => get<Vendor>(`/vendors/${id}`),
+  createVendor: (b: Partial<Vendor> & { name: string }) => post<Vendor>("/vendors", b),
+  patchVendor: (id: string, b: Partial<Vendor>) => patch<Vendor>(`/vendors/${id}`, b),
+  deleteVendor: (id: string) => del(`/vendors/${id}`),
+  vendorStatement: (id: string) => get<Statement>(`/vendors/${id}/statement`),
+
+  events: (q?: Query) => get<EventItem[]>("/events", q),
+  event: (id: string) => get<EventDetail>(`/events/${id}`),
+  createEvent: (b: Record<string, unknown>) => post<EventDetail>("/events", b),
+  patchEvent: (id: string, b: Record<string, unknown>) => patch<EventDetail>(`/events/${id}`, b),
+  deleteEvent: (id: string) => del(`/events/${id}`),
+  putBudgets: (id: string, lines: { category_id: string; amount_paise: number }[], syncTotal = true) =>
+    put<EventDetail>(`/events/${id}/budgets`, { lines, sync_total: syncTotal }),
+  addTask: (eventId: string, b: { title: string; due_date?: string | null; assignee_name?: string | null }) =>
+    post<Task>(`/events/${eventId}/tasks`, b),
+  patchTask: (id: string, b: Partial<Task>) => patch<Task>(`/events/tasks/${id}`, b),
+  deleteTask: (id: string) => del(`/events/tasks/${id}`),
+
+  transactions: (q?: Query) => get<TxnPage>("/transactions", q),
+  transaction: (id: string) => get<Txn>(`/transactions/${id}`),
+  createTransaction: (b: TxnInput, idempotencyKey: string) =>
+    post<Txn>("/transactions", b, { "Idempotency-Key": idempotencyKey }),
+  patchTransaction: (id: string, b: Partial<TxnInput>) => patch<Txn>(`/transactions/${id}`, b),
+  deleteTransaction: (id: string) => del(`/transactions/${id}`),
+  confirmTransaction: (id: string) => post<Txn>(`/transactions/${id}/confirm`),
+  reverseTransaction: (id: string, reason: string) => post<Txn>(`/transactions/${id}/reverse`, { reason }),
+  correctTransaction: (id: string, reason: string, data: TxnInput) =>
+    post<Txn>(`/transactions/${id}/correct`, { reason, data }),
+  transactionJournal: (id: string) => get<JournalEntryView[]>(`/transactions/${id}/journal`),
+  openBills: (q: { kind: "income" | "expense"; client_id?: string; vendor_id?: string }) =>
+    get<Txn[]>("/transactions/open-bills", q),
+  bulkTransactions: (items: TxnInput[], batchKey: string) =>
+    post<{ created: number; items: Txn[] }>("/transactions/bulk", { items, batch_key: batchKey }),
+
+  dashboard: (q?: Query) => get<Dashboard>("/dashboard", q),
+  trialBalance: (q?: Query) =>
+    get<{
+      as_of: string;
+      rows: (AccountSum & { closing_debit_paise: number; closing_credit_paise: number })[];
+      total_debit_paise: number;
+      total_credit_paise: number;
+      balanced: boolean;
+    }>("/reports/trial-balance", q),
+  profitLoss: (q?: Query) =>
+    get<{
+      date_from: string;
+      date_to: string;
+      income: AccountSum[];
+      expenses: AccountSum[];
+      total_income_paise: number;
+      total_expenses_paise: number;
+      net_profit_paise: number;
+      margin_bp: number | null;
+    }>("/reports/profit-loss", q),
+  balanceSheet: (q?: Query) =>
+    get<{
+      as_of: string;
+      assets: AccountSum[];
+      liabilities: AccountSum[];
+      equity: AccountSum[];
+      current_profit_paise: number;
+      total_assets_paise: number;
+      total_liabilities_paise: number;
+      total_equity_paise: number;
+      balanced: boolean;
+    }>("/reports/balance-sheet", q),
+  cashFlow: (q?: Query) =>
+    get<{
+      date_from: string;
+      date_to: string;
+      opening_paise: number;
+      inflows: { label: string; amount_paise: number }[];
+      outflows: { label: string; amount_paise: number }[];
+      total_in_paise: number;
+      total_out_paise: number;
+      net_paise: number;
+      closing_paise: number;
+      reconciles: boolean;
+    }>("/reports/cash-flow", q),
+  categoryReport: (q?: Query) => get<CategoryAmount[]>("/reports/categories", q),
+  partyReport: (q?: Query) =>
+    get<{ party_id: string; name: string; amount_paise: number; event_count: number }[]>("/reports/parties", q),
+  outstanding: (side: "receivable" | "payable") =>
+    get<{
+      side: string;
+      rows: OutstandingRow[];
+      total_paise: number;
+      ageing: Record<string, number>;
+      advances: { party_id: string; name: string; amount_paise: number }[];
+      total_advances_paise: number;
+    }>("/reports/outstanding", { side }),
+  eventReport: (q?: Query) => get<EventItem[]>("/reports/events", q),
+  monthly: (q?: Query) => get<MonthPoint[]>("/reports/monthly", q),
+  moneyAccounts: () => get<MoneyAccountBalance[]>("/reports/money-accounts"),
+};

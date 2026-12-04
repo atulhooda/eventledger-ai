@@ -1,0 +1,88 @@
+"use client";
+
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Repeat } from "lucide-react";
+import Link from "next/link";
+import { cn, formatDate, formatINR, titleCase } from "@/lib/format";
+import type { Txn, TxnKind } from "@/lib/types";
+import { Badge } from "@/components/ui";
+
+export const IN_KINDS: TxnKind[] = ["income", "payment_in", "refund_in"];
+export const OUT_KINDS: TxnKind[] = ["expense", "payment_out", "refund_out"];
+
+export const KIND_LABEL: Record<TxnKind, string> = {
+  expense: "Expense",
+  income: "Income",
+  payment_in: "Payment received",
+  payment_out: "Paid to vendor",
+  advance_adjust_in: "Advance used",
+  advance_adjust_out: "Vendor advance used",
+  transfer: "Transfer",
+  refund_out: "Refund to client",
+  refund_in: "Refund from vendor",
+  opening_balance: "Opening balance",
+};
+
+export function direction(k: TxnKind): "in" | "out" | "neutral" {
+  if (IN_KINDS.includes(k)) return "in";
+  if (OUT_KINDS.includes(k)) return "out";
+  return "neutral";
+}
+
+export function txnTitle(t: Txn): string {
+  if (t.description) return t.description;
+  if (t.kind === "expense" || t.kind === "income") return t.category_name ?? KIND_LABEL[t.kind];
+  if (t.kind === "transfer") return `${t.money_account_name ?? "—"} → ${t.to_money_account_name ?? "—"}`;
+  return KIND_LABEL[t.kind];
+}
+
+export function TxnRow({ t, href }: { t: Txn; href?: string }) {
+  const dir = direction(t.kind);
+  const Icon = dir === "in" ? ArrowDownLeft : dir === "out" ? ArrowUpRight : t.kind === "transfer" ? ArrowLeftRight : Repeat;
+  const party = t.client_name || t.vendor_name;
+  const sub = [
+    t.kind !== "expense" && t.kind !== "income" ? KIND_LABEL[t.kind] : t.category_name,
+    t.event_name,
+    party,
+    t.payment_method && titleCase(t.payment_method === "bank_transfer" ? "bank" : t.payment_method),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <li>
+      <Link
+        href={href ?? `/transactions?open=${t.id}`}
+        scroll={false}
+        className={cn("flex items-center gap-4 px-6 py-3.5 hover:bg-card-soft", t.status === "reversed" && "opacity-55")}
+      >
+        <span
+          className={cn(
+            "flex size-10 shrink-0 items-center justify-center rounded-xl",
+            dir === "in" ? "bg-pos-soft text-pos" : dir === "out" ? "bg-black/[0.05] text-ink-2 dark:bg-white/10" : "bg-brand-soft text-brand",
+          )}
+        >
+          <Icon className="size-[18px]" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className={cn("truncate text-[15.5px] font-semibold", t.status === "reversed" && "line-through")}>{txnTitle(t)}</span>
+            {t.status === "draft" && <Badge tone="warn">Draft</Badge>}
+            {t.status === "reversed" && <Badge>Undone</Badge>}
+            {t.outstanding_paise != null && t.outstanding_paise > 0 && (
+              <Badge tone={t.kind === "expense" ? "neg" : "brand"}>
+                {formatINR(t.outstanding_paise)} {t.kind === "expense" ? "to pay" : "to receive"}
+              </Badge>
+            )}
+          </div>
+          <div className="truncate text-[13.5px] text-muted">{sub}</div>
+        </div>
+        <div className="text-right">
+          <div className={cn("text-[16px] font-bold num", dir === "in" && "text-pos")}>
+            {dir === "in" ? "+" : dir === "out" ? "−" : ""}
+            {formatINR(t.amount_paise)}
+          </div>
+          <div className="font-mono text-[12px] text-muted">{formatDate(t.txn_date)}</div>
+        </div>
+      </Link>
+    </li>
+  );
+}
