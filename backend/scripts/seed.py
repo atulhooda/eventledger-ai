@@ -78,9 +78,9 @@ def seed(db: Session) -> Organization:
     org = setup.create_organization(
         db,
         owner,
-        "Utsav Events & Celebrations (Demo)",
+        "Visionary Events (Demo)",
         is_demo=True,
-        legal_name="Utsav Events & Celebrations",
+        legal_name="Visionary Events",
         city="Pune",
         state="Maharashtra",
         phone="98220 00000",

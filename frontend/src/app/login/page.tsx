@@ -8,8 +8,6 @@ import { Logo } from "@/components/shell/Logo";
 
 const DEMO_USERS = [
   { id: "00000000-0000-4000-8000-000000000001", name: "Aarav Kulkarni", role: "owner" },
-  { id: "00000000-0000-4000-8000-000000000002", name: "Priya Nair", role: "manager" },
-  { id: "00000000-0000-4000-8000-000000000003", name: "CA Vikram Rao", role: "accountant" },
 ] as const;
 
 export default function LoginPage() {

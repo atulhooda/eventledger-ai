@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowUpRight, PartyPopper, UserPlus, Wallet, Store } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, UserPlus, Wallet, Store } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
@@ -43,7 +43,6 @@ export default function DashboardPage() {
     { label: t("action.recordIncome"), icon: ArrowDownLeft, run: () => entry.openTxn("income") },
     { label: t("action.receivePayment"), icon: Wallet, run: () => entry.openTxn("payment_in") },
     { label: t("action.makePayment"), icon: Store, run: () => entry.openTxn("payment_out") },
-    { label: t("action.createEvent"), icon: PartyPopper, run: () => entry.openEvent() },
     { label: t("action.addClient"), icon: UserPlus, run: () => entry.openParty("client") },
   ];
 
@@ -51,7 +50,7 @@ export default function DashboardPage() {
     <div>
       <PageHeader eyebrow={t("page.dashboard.eyebrow")} title={t("page.dashboard.title")} sub={t("page.dashboard.sub")} dot="pos" />
 
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         {quick.map(({ label, icon: Icon, run }) => (
           <button
             key={label}

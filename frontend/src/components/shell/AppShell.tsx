@@ -49,7 +49,7 @@ const NAV: { href: string; key: Key; icon: typeof LayoutDashboard }[] = [
   { href: "/settings", key: "nav.settings", icon: Settings },
 ];
 
-function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onToggle?: () => void; onNavigate?: () => void }) {
+function Sidebar({ collapsed, peek = false, onToggle, onNavigate }: { collapsed: boolean; peek?: boolean; onToggle?: () => void; onNavigate?: () => void }) {
   const path = usePathname();
   const { t, org, role, prefs, setPrefs, logout, me } = useSession();
   const aiT = useAiT();
@@ -59,11 +59,32 @@ function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onTo
     <aside
       className={cn(
         "flex h-full flex-col bg-sidebar text-sidebar-ink transition-[width] duration-200",
+        peek && "shadow-[8px_0_32px_-8px_rgba(0,0,0,0.45)]",
         collapsed ? "w-[76px]" : "w-[236px]",
       )}
     >
       <div className="flex h-[60px] items-center justify-between border-b border-sidebar-line px-[18px]">
-        {collapsed ? <LogoMark /> : <Logo />}
+        {collapsed ? (
+          onToggle ? (
+            <button onClick={onToggle} title={t("shell.expand")} aria-label={t("shell.expand")} className="group relative mx-auto rounded-xl">
+              <LogoMark />
+              <span className="absolute -right-2 -bottom-1 flex size-5 items-center justify-center rounded-full bg-white text-black shadow ring-2 ring-sidebar transition group-hover:scale-110">
+                <ChevronsRight className="size-3" />
+              </span>
+            </button>
+          ) : (
+            <LogoMark />
+          )
+        ) : (
+          <>
+            <Logo />
+            {onToggle && !peek && (
+              <button onClick={onToggle} title={t("shell.collapseAria")} aria-label={t("shell.collapseAria")} className="flex size-8 items-center justify-center rounded-lg text-[#9a9a9a] hover:bg-white/10 hover:text-white">
+                <ChevronsLeft className="size-4" />
+              </button>
+            )}
+          </>
+        )}
       </div>
       <nav className="flex-1 overflow-y-auto px-2.5 pt-7">
         {!collapsed && <div className="mb-3 px-3 font-mono text-[11.5px] uppercase tracking-[0.24em] text-[#8a8a8a]">{t("nav.workspace")}</div>}
@@ -112,10 +133,16 @@ function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onTo
       {onToggle && (
         <button
           onClick={onToggle}
-          className="mx-2.5 mb-2 flex h-9 items-center justify-center gap-2 rounded-lg text-[13px] text-[#8a8a8a] hover:bg-white/5 hover:text-white"
-          aria-label={collapsed ? t("shell.expand") : t("shell.collapseAria")}
+          className="mx-2.5 mb-3 flex h-10 items-center justify-center gap-2 rounded-lg border border-sidebar-line text-[13px] text-[#c8c8c8] hover:bg-white/10 hover:text-white"
+          aria-label={collapsed || peek ? t("shell.expand") : t("shell.collapseAria")}
         >
-          {collapsed ? <ChevronsRight className="size-4" /> : <><ChevronsLeft className="size-4" /> {t("shell.collapse")}</>}
+          {collapsed ? (
+            <ChevronsRight className="size-4" />
+          ) : peek ? (
+            <><ChevronsRight className="size-4" /> {t("shell.expand")}</>
+          ) : (
+            <><ChevronsLeft className="size-4" /> {t("shell.collapse")}</>
+          )}
         </button>
       )}
       {!collapsed && (
@@ -267,7 +294,6 @@ function NewEntry() {
     { label: t("action.receivePayment"), icon: Wallet, run: () => entry.openTxn("payment_in") },
     { label: t("action.makePayment"), icon: ArrowUpRight, run: () => entry.openTxn("payment_out") },
     { label: t("action.transfer"), icon: ArrowLeftRight, run: () => entry.openTxn("transfer") },
-    { label: t("action.createEvent"), icon: PartyPopper, run: () => entry.openEvent() },
     { label: t("action.addClient"), icon: UserPlus, run: () => entry.openParty("client") },
     { label: t("action.addVendor"), icon: Store, run: () => entry.openParty("vendor") },
   ];
@@ -312,18 +338,36 @@ export function AppShell({ children }: { children: ReactNode }) {
   // AppShell renders only client-side (after the session hydrates), so storage is safe here.
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("engageo.sidebar") === "collapsed");
   const [mobile, setMobile] = useState(false);
+  // Collapsed sidebar opens as an overlay while hovered (short delay so passing the mouse over it doesn't flicker).
+  const [peek, setPeek] = useState(false);
+  const peekTimer = useRef<number | undefined>(undefined);
+  const hoverIn = () => {
+    window.clearTimeout(peekTimer.current);
+    peekTimer.current = window.setTimeout(() => setPeek(true), 150);
+  };
+  const hoverOut = () => {
+    window.clearTimeout(peekTimer.current);
+    peekTimer.current = window.setTimeout(() => setPeek(false), 200);
+  };
   const { org, t } = useSession();
   const assistant = useAssistant();
   const toggle = () =>
     setCollapsed((c) => {
       localStorage.setItem("engageo.sidebar", c ? "open" : "collapsed");
+      setPeek(false);
       return !c;
     });
 
   return (
     <div className="flex min-h-screen">
-      <div className="sticky top-0 hidden h-screen shrink-0 lg:block">
-        <Sidebar collapsed={collapsed} onToggle={toggle} />
+      <div
+        className={cn("sticky top-0 z-40 hidden h-screen shrink-0 lg:block", collapsed && "w-[76px]")}
+        onMouseEnter={collapsed ? hoverIn : undefined}
+        onMouseLeave={collapsed ? hoverOut : undefined}
+      >
+        <div className={cn("h-full", collapsed && "absolute inset-y-0 left-0")}>
+          <Sidebar collapsed={collapsed && !peek} peek={collapsed && peek} onToggle={toggle} />
+        </div>
       </div>
       <AnimatePresence>
         {mobile && (

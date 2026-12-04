@@ -652,7 +652,7 @@ const en = {
   "setup.title": "Set up your business",
   "setup.sub": "One minute. We’ll create your cash and bank accounts and the usual event categories (catering, decoration, venue…) for you.",
   "setup.name": "Business name",
-  "setup.namePh": "e.g. Utsav Events",
+  "setup.namePh": "e.g. Visionary Events",
   "setup.state": "State",
   "setup.gst": "Registered for GST?",
   "setup.language": "Language",
