@@ -295,7 +295,12 @@ def draft_from_extraction(
         )
     if gstin and not GSTIN_RE.match(gstin):
         notes.append(
-            {"field": "gstin", "code": "uncertain", "message": f"GSTIN {gstin} looks invalid"}
+            {
+                "field": "gstin",
+                "code": "invalid_gstin",
+                "message": f"GSTIN {gstin} looks invalid",
+                "params": {"gstin": gstin},
+            }
         )
     if duplicate_of is not None:
         linked = duplicate_of.transaction_id

@@ -110,10 +110,14 @@ def _issue(
     message: str,
     blocking: bool,
     candidates: list[dict[str, Any]] | None = None,
+    **params: str,
 ) -> dict[str, Any]:
+    """`message` is English (the model reads it); `params` let the UI render it localised."""
     out: dict[str, Any] = {"field": field, "code": code, "message": message, "blocking": blocking}
     if candidates:
         out["candidates"] = candidates
+    if params:
+        out["params"] = params
     return out
 
 
@@ -368,9 +372,14 @@ def build_txn(
         p["_notes"].append(
             {
                 "field": "amount",
-                "code": "uncertain",
+                "code": "heard_amount",
                 "message": f"Heard “{a.amount_spoken}” = {inr(spoken_paise)} "
                 f"(assistant read {inr(model_paise)}). Please check the amount.",
+                "params": {
+                    "spoken": str(a.amount_spoken),
+                    "heard": inr(spoken_paise),
+                    "read": inr(model_paise),
+                },
             }
         )
     d = _iso(a.date) or (parse_date(a.date_spoken, today, "past") if a.date_spoken else None)
@@ -464,11 +473,18 @@ def evaluate(db: Session, ctx: OrgContext, d: AiDraft) -> list[dict[str, Any]]:
         cands = info.get("candidates") or []
         if code == "ambiguous":
             names = ", ".join(c["name"] for c in cands[:4])
-            issues.append(_issue(fld, "ambiguous", f"Which {fld} — {names}?", True, cands))
+            issues.append(
+                _issue(fld, "ambiguous", f"Which {fld} — {names}?", True, cands, names=names)
+            )
         elif code == "not_found":
             issues.append(
                 _issue(
-                    fld, "not_found", f"No {fld} called “{info.get('query')}” found", True, cands
+                    fld,
+                    "not_found",
+                    f"No {fld} called “{info.get('query')}” found",
+                    True,
+                    cands,
+                    query=str(info.get("query") or ""),
                 )
             )
         elif code == "suggested" and info.get("match"):
@@ -479,11 +495,20 @@ def evaluate(db: Session, ctx: OrgContext, d: AiDraft) -> list[dict[str, Any]]:
                     f"Matched “{info.get('query')}” to {info['match']['name']} — please check",
                     False,
                     cands,
+                    query=str(info.get("query") or ""),
+                    match=info["match"]["name"],
                 )
             )
         elif code == "inferred" and info.get("match"):
             issues.append(
-                _issue(fld, "inferred", f"Took {info['match']['name']} as the {fld}", False, cands)
+                _issue(
+                    fld,
+                    "inferred",
+                    f"Took {info['match']['name']} as the {fld}",
+                    False,
+                    cands,
+                    match=info["match"]["name"],
+                )
             )
     if d.kind == "transaction":
         issues += _evaluate_txn(db, ctx, p)
@@ -492,7 +517,13 @@ def evaluate(db: Session, ctx: OrgContext, d: AiDraft) -> list[dict[str, Any]]:
             issues.append(_issue("name", "missing", "What is the event called?", True))
         if p.get("new_client_name"):
             issues.append(
-                _issue("client", "new", f"New client “{p['new_client_name']}” will be added", False)
+                _issue(
+                    "client",
+                    "new",
+                    f"New client “{p['new_client_name']}” will be added",
+                    False,
+                    name=p["new_client_name"],
+                )
             )
     elif d.kind in ("event_update", "budget"):
         if not p.get("event_id") and "event" not in (p.get("_open") or {}):
@@ -510,6 +541,7 @@ def evaluate(db: Session, ctx: OrgContext, d: AiDraft) -> list[dict[str, Any]]:
                     f"Similar {kind} already exists: {r.candidates[0].name}",
                     False,
                     [c for c in r.as_dict()["candidates"]],
+                    name=r.candidates[0].name,
                 )
             )
     elif d.kind == "correction":
@@ -546,7 +578,13 @@ def _evaluate_txn(db: Session, ctx: OrgContext, p: dict[str, Any]) -> list[dict[
     for party in ("client", "vendor"):
         if p.get(f"new_{party}_name"):
             out.append(
-                _issue(party, "new", f"New {party} “{p[f'new_{party}_name']}” will be added", False)
+                _issue(
+                    party,
+                    "new",
+                    f"New {party} “{p[f'new_{party}_name']}” will be added",
+                    False,
+                    name=p[f"new_{party}_name"],
+                )
             )
     if (
         p.get("upfront_paid_paise") is not None
@@ -571,6 +609,8 @@ def _evaluate_txn(db: Session, ctx: OrgContext, p: dict[str, Any]) -> list[dict[
                         {"id": "bill_payment", "name": "Payment against the unpaid bill"},
                         {"id": "new_expense", "name": "A new expense"},
                     ],
+                    side="vendor",
+                    due=inr(due),
                 )
             )
     if k == "income" and p.get("client_id") and not p.get("treat_as"):
@@ -588,6 +628,8 @@ def _evaluate_txn(db: Session, ctx: OrgContext, p: dict[str, Any]) -> list[dict[
                         {"id": "bill_payment", "name": "Money received against the bill"},
                         {"id": "new_expense", "name": "A new bill"},
                     ],
+                    side="client",
+                    due=inr(due),
                 )
             )
     _auto_allocate(db, ctx, p)
@@ -600,13 +642,30 @@ def _evaluate_txn(db: Session, ctx: OrgContext, p: dict[str, Any]) -> list[dict[
             else ("advance given to the vendor")
         )
         if rest > 0:
-            out.append(_issue("allocations", "advance", f"{inr(rest)} kept as {who}", False))
+            out.append(
+                _issue(
+                    "allocations",
+                    "advance",
+                    f"{inr(rest)} kept as {who}",
+                    False,
+                    amount=inr(rest),
+                    side="client" if k == "payment_in" else "vendor",
+                )
+            )
     try:
         txn_date = date.fromisoformat(p["txn_date"])
     except (KeyError, ValueError):
         txn_date = today_ist()
     if txn_date > today_ist() + timedelta(days=1):
-        out.append(_issue("date", "future", f"Date is in the future ({day(txn_date)})", False))
+        out.append(
+            _issue(
+                "date",
+                "future",
+                f"Date is in the future ({day(txn_date)})",
+                False,
+                date=txn_date.isoformat(),
+            )
+        )
     if p.get("amount_paise"):
         probe = Transaction(
             id=uuid.uuid4(),
