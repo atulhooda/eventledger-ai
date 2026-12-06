@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/lib/format.test.ts src/lib/voice/wav.test.ts src/lib/routes.test.ts src/lib/api.test.ts src/lib/detail-links.test.ts"
+    "test": "node --test src/lib/format.test.ts src/lib/voice/wav.test.ts src/lib/routes.test.ts src/lib/api.test.ts src/lib/detail-links.test.ts scripts/check-build-env.test.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.3.1",

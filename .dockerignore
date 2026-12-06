@@ -1,0 +1,34 @@
+# Keep the build context small, and keep local secrets and data out of the image.
+**/.git
+**/.env
+**/.env.*
+**/.DS_Store
+**/*.tsbuildinfo
+
+# Node
+**/node_modules
+frontend/.next
+frontend/out
+frontend/next-env.d.ts
+
+# Python
+**/__pycache__
+**/*.py[cod]
+**/.venv
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+backend/tests
+
+# Local uploads (STORAGE_BACKEND=local) may hold real receipts
+**/var
+
+# Not used by the image
+vercel.json
+**/railway.json
+
+# Logs, coverage and editor state
+**/*.log
+**/coverage
+**/.vercel
+**/.claude
