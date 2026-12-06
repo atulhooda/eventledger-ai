@@ -25,3 +25,31 @@ export function appHref(path: string): string {
   if (!m || m[2] === "view") return path;
   return `/${m[1]}/view?id=${m[2]}${m[3] ? `&${m[3]}` : ""}`;
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Record ids are UUIDs. Anything else in a link (?id=, a path segment) is not a record. */
+export function isUuid(value: string | null | undefined): value is string {
+  return typeof value === "string" && UUID.test(value);
+}
+
+/** Only what the pages need from URLSearchParams / Next's ReadonlyURLSearchParams. */
+type QueryLike = { get(name: string): string | null };
+
+const EVENT_VIEW = /^\/events\/view\/?$/;
+const LEGACY_EVENT = /^\/events\/([^/?#]+)(?:\/|$)/;
+
+/**
+ * The event the user is looking at, for the assistant's page context: the ?id= of
+ * /events/view, or (old address) the <uuid> of /events/<uuid>. Null on every other page and
+ * whenever the id is not a UUID.
+ */
+export function eventIdOnPage(pathname: string | null | undefined, searchParams: QueryLike | null | undefined): string | null {
+  if (!pathname) return null;
+  if (EVENT_VIEW.test(pathname)) {
+    const id = searchParams?.get("id") ?? null;
+    return isUuid(id) ? id : null;
+  }
+  const legacy = LEGACY_EVENT.exec(pathname)?.[1] ?? null;
+  return isUuid(legacy) ? legacy : null;
+}

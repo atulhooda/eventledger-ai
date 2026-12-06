@@ -1,0 +1,84 @@
+"""The interactive API docs (/docs, /redoc, /openapi.json) are off in production.
+
+Swagger UI and ReDoc load third-party JavaScript from a CDN without an integrity check. With
+STATIC_DIR the web app shares the API's origin, where the sign-in token is stored, so those
+pages must not exist in production. Each case imports the app in a fresh process, because
+settings are read once at import. No database is needed.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+BACKEND = Path(__file__).resolve().parent.parent
+DOCS = ("/docs", "/redoc", "/openapi.json")
+
+# The least a production process needs to start (throwaway values, never real ones).
+PRODUCTION = {
+    "ENVIRONMENT": "production",
+    "AUTH_MODE": "password",
+    "LOGIN_USERNAME": "owner",
+    "LOGIN_PASSWORD": "throwaway-pass",
+    "LOGIN_USER_ID": "00000000-0000-4000-8000-000000000001",
+    "AUTH_SECRET": "x" * 40,
+    "STORAGE_BACKEND": "supabase",
+    "SUPABASE_URL": "https://example.supabase.co",
+    "SUPABASE_SERVICE_ROLE_KEY": "dummy",
+}
+
+
+@pytest.fixture(autouse=True)
+def clean() -> Iterator[None]:
+    """Replaces conftest's autouse table cleanup, which needs Postgres."""
+    yield
+
+
+def _get(env: dict[str, str]) -> dict[str, tuple[int, str]]:
+    """Status and body start of each docs URL, from an app imported with exactly this env."""
+    code = (
+        "import json; from fastapi.testclient import TestClient; from app.main import app; "
+        "c = TestClient(app); "
+        f"print(json.dumps({{p: [c.get(p).status_code, c.get(p).text[:2000]] for p in {DOCS!r}}}))"
+    )
+    base = {k: v for k, v in os.environ.items() if k not in PRODUCTION}
+    p = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=BACKEND,
+        env={**base, "STATIC_DIR": "", **env},
+        capture_output=True,
+        text=True,
+    )
+    assert p.returncode == 0, p.stderr
+    return {k: (v[0], v[1]) for k, v in json.loads(p.stdout.strip().splitlines()[-1]).items()}
+
+
+def test_docs_are_off_in_production() -> None:
+    got = _get(PRODUCTION)
+    for path in DOCS:
+        assert got[path][0] == 404, (path, got[path])
+
+
+@pytest.mark.parametrize("environment", ["development", "test"])
+def test_docs_stay_on_outside_production(environment: str) -> None:
+    got = _get({"ENVIRONMENT": environment, "AUTH_MODE": "dev", "STORAGE_BACKEND": "local"})
+    assert all(got[p][0] == 200 for p in DOCS), got
+    assert "swagger" in got["/docs"][1].lower()
+    assert "redoc" in got["/redoc"][1].lower()
+    assert got["/openapi.json"][1].startswith("{")
+
+
+def test_docs_stay_off_in_production_with_the_web_app(tmp_path: Path) -> None:
+    """With STATIC_DIR the paths fall through to the web app, which has no such pages."""
+    (tmp_path / "index.html").write_text("<html>home</html>")
+    (tmp_path / "404.html").write_text("<html>page not found</html>")
+    got = _get({**PRODUCTION, "STATIC_DIR": str(tmp_path)})
+    for path in DOCS:
+        status, body = got[path]
+        assert status == 404, (path, got[path])
+        assert "swagger" not in body.lower() and "redoc" not in body.lower()
+        assert '"openapi"' not in body

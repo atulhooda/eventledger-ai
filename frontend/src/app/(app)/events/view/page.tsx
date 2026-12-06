@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { api } from "@/lib/api";
-import { clientHref } from "@/lib/routes";
+import { clientHref, isUuid } from "@/lib/routes";
 import { fmt, tEnum } from "@/i18n/dict";
 import { formatCompact, formatDate, formatINR, pct } from "@/lib/format";
 import { useCan, useSession } from "@/lib/session";
@@ -41,8 +41,9 @@ export default function EventWorkspacePage() {
 
 /** The event id comes from ?id= because the app is a static export (see lib/routes.ts). */
 function EventFromQuery() {
+  // Only a record id (a UUID) ever reaches the API; anything else is "could not load".
   const id = useSearchParams().get("id");
-  return id ? <EventWorkspace key={id} id={id} /> : <ErrorState error={null} />;
+  return isUuid(id) ? <EventWorkspace key={id} id={id} /> : <ErrorState error={null} />;
 }
 
 function EventWorkspace({ id }: { id: string }) {

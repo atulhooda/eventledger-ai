@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { api } from "@/lib/api";
-import { eventHref } from "@/lib/routes";
+import { eventHref, isUuid } from "@/lib/routes";
 import { fmt, tEnum } from "@/i18n/dict";
 import { formatCompact, formatDate } from "@/lib/format";
 import { useInvalidateFinancials } from "@/lib/queries";
@@ -59,8 +59,9 @@ export default function ClientDetailPage() {
 
 /** The client id comes from ?id= because the app is a static export (see lib/routes.ts). */
 function ClientFromQuery() {
+  // Only a record id (a UUID) ever reaches the API; anything else is "could not load".
   const id = useSearchParams().get("id");
-  return id ? <ClientDetail key={id} id={id} /> : <ErrorState error={null} />;
+  return isUuid(id) ? <ClientDetail key={id} id={id} /> : <ErrorState error={null} />;
 }
 
 function ClientDetail({ id }: { id: string }) {

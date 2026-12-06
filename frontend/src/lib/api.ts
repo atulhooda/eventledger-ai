@@ -48,12 +48,13 @@ const BASE = (
 ).replace(/\/$/, "");
 
 export class ApiError extends Error {
-  constructor(
-    public status: number,
-    public code: string,
-    message: string,
-  ) {
+  // Plain fields, not constructor parameter properties, so `node --test` can load this file.
+  status: number;
+  code: string;
+  constructor(status: number, code: string, message: string) {
     super(message);
+    this.status = status;
+    this.code = code;
   }
 }
 
@@ -170,6 +171,15 @@ async function getBlob(
   return res.blob();
 }
 
+/**
+ * Tag for every API path with a value in it: apiPath`/events/${id}`. Each value is
+ * percent-encoded as one path segment, so an id taken from a link (?id=) can never point the
+ * request (and the user's token) at another API path: "../org/members/x" stays one segment.
+ */
+export function apiPath(strings: TemplateStringsArray, ...values: string[]): string {
+  return strings.reduce((out, part, i) => out + part + (i < values.length ? encodeURIComponent(values[i]) : ""), "");
+}
+
 const get = <T,>(path: string, query?: Query) => request<T>("GET", path, { query });
 const post = <T,>(path: string, body?: unknown, headers?: Record<string, string>) =>
   request<T>("POST", path, { body: body ?? {}, headers });
@@ -193,7 +203,7 @@ export const api = {
   patchOrg: (b: Partial<Org>) => patch<Org>("/org", b),
   members: () => get<Member[]>("/org/members"),
   addMember: (b: { email: string; role: string }) => post<Member>("/org/members", b),
-  removeMember: (userId: string) => del(`/org/members/${userId}`),
+  removeMember: (userId: string) => del(apiPath`/org/members/${userId}`),
 
   accounts: (moneyOnly = false) => get<Account[]>("/accounts", { money_only: moneyOnly }),
   addMoneyAccount: (b: {
@@ -202,7 +212,7 @@ export const api = {
     bank_name?: string | null;
     account_number_last4?: string | null;
   }) => post<Account>("/accounts/money", b),
-  patchAccount: (id: string, b: Partial<Account>) => patch<Account>(`/accounts/${id}`, b),
+  patchAccount: (id: string, b: Partial<Account>) => patch<Account>(apiPath`/accounts/${id}`, b),
   accountLedger: (id: string, q?: Query) =>
     get<{
       account: Account;
@@ -219,52 +229,52 @@ export const api = {
         balance_paise: number;
         is_reversal: boolean;
       }[];
-    }>(`/accounts/${id}/ledger`, q),
+    }>(apiPath`/accounts/${id}/ledger`, q),
 
   categories: (kind?: "expense" | "income", includeInactive = false) =>
     get<Category[]>("/categories", { kind, include_inactive: includeInactive }),
   addCategory: (b: { name: string; kind: "expense" | "income" }) => post<Category>("/categories", b),
   patchCategory: (id: string, b: { name?: string; is_active?: boolean }) =>
-    patch<Category>(`/categories/${id}`, b),
+    patch<Category>(apiPath`/categories/${id}`, b),
 
   clients: (q?: Query) => get<Client[]>("/clients", q),
-  client: (id: string) => get<Client>(`/clients/${id}`),
+  client: (id: string) => get<Client>(apiPath`/clients/${id}`),
   createClient: (b: Partial<Client> & { name: string }) => post<Client>("/clients", b),
-  patchClient: (id: string, b: Partial<Client>) => patch<Client>(`/clients/${id}`, b),
-  deleteClient: (id: string) => del(`/clients/${id}`),
-  clientStatement: (id: string) => get<Statement>(`/clients/${id}/statement`),
-  clientEvents: (id: string) => get<EventItem[]>(`/clients/${id}/events`),
+  patchClient: (id: string, b: Partial<Client>) => patch<Client>(apiPath`/clients/${id}`, b),
+  deleteClient: (id: string) => del(apiPath`/clients/${id}`),
+  clientStatement: (id: string) => get<Statement>(apiPath`/clients/${id}/statement`),
+  clientEvents: (id: string) => get<EventItem[]>(apiPath`/clients/${id}/events`),
 
   vendors: (q?: Query) => get<Vendor[]>("/vendors", q),
-  vendor: (id: string) => get<Vendor>(`/vendors/${id}`),
+  vendor: (id: string) => get<Vendor>(apiPath`/vendors/${id}`),
   createVendor: (b: Partial<Vendor> & { name: string }) => post<Vendor>("/vendors", b),
-  patchVendor: (id: string, b: Partial<Vendor>) => patch<Vendor>(`/vendors/${id}`, b),
-  deleteVendor: (id: string) => del(`/vendors/${id}`),
-  vendorStatement: (id: string) => get<Statement>(`/vendors/${id}/statement`),
+  patchVendor: (id: string, b: Partial<Vendor>) => patch<Vendor>(apiPath`/vendors/${id}`, b),
+  deleteVendor: (id: string) => del(apiPath`/vendors/${id}`),
+  vendorStatement: (id: string) => get<Statement>(apiPath`/vendors/${id}/statement`),
 
   events: (q?: Query) => get<EventItem[]>("/events", q),
-  event: (id: string) => get<EventDetail>(`/events/${id}`),
+  event: (id: string) => get<EventDetail>(apiPath`/events/${id}`),
   createEvent: (b: Record<string, unknown>) => post<EventDetail>("/events", b),
-  patchEvent: (id: string, b: Record<string, unknown>) => patch<EventDetail>(`/events/${id}`, b),
-  deleteEvent: (id: string) => del(`/events/${id}`),
+  patchEvent: (id: string, b: Record<string, unknown>) => patch<EventDetail>(apiPath`/events/${id}`, b),
+  deleteEvent: (id: string) => del(apiPath`/events/${id}`),
   putBudgets: (id: string, lines: { category_id: string; amount_paise: number }[], syncTotal = true) =>
-    put<EventDetail>(`/events/${id}/budgets`, { lines, sync_total: syncTotal }),
+    put<EventDetail>(apiPath`/events/${id}/budgets`, { lines, sync_total: syncTotal }),
   addTask: (eventId: string, b: { title: string; due_date?: string | null; assignee_name?: string | null }) =>
-    post<Task>(`/events/${eventId}/tasks`, b),
-  patchTask: (id: string, b: Partial<Task>) => patch<Task>(`/events/tasks/${id}`, b),
-  deleteTask: (id: string) => del(`/events/tasks/${id}`),
+    post<Task>(apiPath`/events/${eventId}/tasks`, b),
+  patchTask: (id: string, b: Partial<Task>) => patch<Task>(apiPath`/events/tasks/${id}`, b),
+  deleteTask: (id: string) => del(apiPath`/events/tasks/${id}`),
 
   transactions: (q?: Query) => get<TxnPage>("/transactions", q),
-  transaction: (id: string) => get<Txn>(`/transactions/${id}`),
+  transaction: (id: string) => get<Txn>(apiPath`/transactions/${id}`),
   createTransaction: (b: TxnInput, idempotencyKey: string) =>
     post<Txn>("/transactions", b, { "Idempotency-Key": idempotencyKey }),
-  patchTransaction: (id: string, b: Partial<TxnInput>) => patch<Txn>(`/transactions/${id}`, b),
-  deleteTransaction: (id: string) => del(`/transactions/${id}`),
-  confirmTransaction: (id: string) => post<Txn>(`/transactions/${id}/confirm`),
-  reverseTransaction: (id: string, reason: string) => post<Txn>(`/transactions/${id}/reverse`, { reason }),
+  patchTransaction: (id: string, b: Partial<TxnInput>) => patch<Txn>(apiPath`/transactions/${id}`, b),
+  deleteTransaction: (id: string) => del(apiPath`/transactions/${id}`),
+  confirmTransaction: (id: string) => post<Txn>(apiPath`/transactions/${id}/confirm`),
+  reverseTransaction: (id: string, reason: string) => post<Txn>(apiPath`/transactions/${id}/reverse`, { reason }),
   correctTransaction: (id: string, reason: string, data: TxnInput) =>
-    post<Txn>(`/transactions/${id}/correct`, { reason, data }),
-  transactionJournal: (id: string) => get<JournalEntryView[]>(`/transactions/${id}/journal`),
+    post<Txn>(apiPath`/transactions/${id}/correct`, { reason, data }),
+  transactionJournal: (id: string) => get<JournalEntryView[]>(apiPath`/transactions/${id}/journal`),
   openBills: (q: { kind: "income" | "expense"; client_id?: string; vendor_id?: string }) =>
     get<Txn[]>("/transactions/open-bills", q),
   bulkTransactions: (items: TxnInput[], batchKey: string) =>
@@ -335,15 +345,15 @@ export const api = {
     status: () => get<AiStatus>("/ai/status"),
     conversations: () => get<AiConversationListItem[]>("/ai/conversations"),
     createConversation: (mode: AiMode = "chat") => post<AiConversation>("/ai/conversations", { mode }),
-    conversation: (id: string) => get<AiConversation>(`/ai/conversations/${id}`),
-    deleteConversation: (id: string) => del(`/ai/conversations/${id}`),
+    conversation: (id: string) => get<AiConversation>(apiPath`/ai/conversations/${id}`),
+    deleteConversation: (id: string) => del(apiPath`/ai/conversations/${id}`),
     send: (
       id: string,
       b: { text: string; language: AiLanguage; page_event_id?: string | null; mode?: AiMode | null },
       idempotencyKey: string,
     ) =>
       post<AiTurn>(
-        `/ai/conversations/${id}/messages`,
+        apiPath`/ai/conversations/${id}/messages`,
         { ...b, page_event_id: b.page_event_id || null },
         { "Idempotency-Key": idempotencyKey },
       ),
@@ -359,7 +369,7 @@ export const api = {
       f.append("language", b.language);
       if (b.page_event_id) f.append("page_event_id", b.page_event_id);
       if (b.mode) f.append("mode", b.mode);
-      return postForm<AiTurn>(`/ai/conversations/${id}/voice`, f, {
+      return postForm<AiTurn>(apiPath`/ai/conversations/${id}/voice`, f, {
         headers: { "Idempotency-Key": idempotencyKey },
         signal,
       });
@@ -368,18 +378,18 @@ export const api = {
       getBlob("POST", "/ai/tts", b, signal),
     drafts: (q?: { status?: "open" | "all"; conversation_id?: string }) => get<AiDraft[]>("/ai/drafts", q),
     patchDraft: (id: string, version: number, changes: Record<string, unknown>) =>
-      patch<AiDraft>(`/ai/drafts/${id}`, { version, changes }),
+      patch<AiDraft>(apiPath`/ai/drafts/${id}`, { version, changes }),
     confirm: (items: { id: string; version: number }[]) => post<AiConfirmResult>("/ai/drafts/confirm", { items }),
-    cancelDraft: (id: string) => post<AiDraft>(`/ai/drafts/${id}/cancel`),
+    cancelDraft: (id: string) => post<AiDraft>(apiPath`/ai/drafts/${id}/cancel`),
     scanReceipt: (file: File, eventId?: string | null) => {
       const f = new FormData();
       f.append("file", file, file.name);
       if (eventId) f.append("event_id", eventId);
       return postForm<AiReceiptResult>("/ai/receipts", f);
     },
-    documentFile: (id: string) => getBlob("GET", `/ai/documents/${id}/file`),
+    documentFile: (id: string) => getBlob("GET", apiPath`/ai/documents/${id}/file`),
     documentsForTxn: (txnId: string) =>
-      get<{ id: string; filename: string; content_type: string }[]>(`/ai/documents/by-transaction/${txnId}`),
+      get<{ id: string; filename: string; content_type: string }[]>(apiPath`/ai/documents/by-transaction/${txnId}`),
     dailyReview: (on?: string) => get<AiDailyReview>("/ai/daily-review", { on }),
     usage: (q?: { date_from?: string; date_to?: string }) => get<AiUsage>("/ai/usage", q),
   },

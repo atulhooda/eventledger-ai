@@ -19,7 +19,17 @@ from app.frontend import serve_frontend
 log = logging.getLogger("engageo")
 settings = get_settings()
 
-app = FastAPI(title=f"{settings.app_name} API", version="0.1.0")
+# No interactive API docs in production: Swagger UI and ReDoc load third-party JavaScript from
+# a CDN (no integrity check), and with STATIC_DIR they would share the web app's origin, where
+# the sign-in token is stored. Development and test keep /docs, /redoc and /openapi.json.
+_api_docs = settings.environment != "production"
+app = FastAPI(
+    title=f"{settings.app_name} API",
+    version="0.1.0",
+    docs_url="/docs" if _api_docs else None,
+    redoc_url="/redoc" if _api_docs else None,
+    openapi_url="/openapi.json" if _api_docs else None,
+)
 
 app.add_middleware(
     CORSMiddleware,

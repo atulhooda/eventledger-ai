@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 import { downloadCSV, rupees } from "@/lib/csv";
 import { fmt, tEnum, type Key } from "@/i18n/dict";
 import { cn, formatCompact, formatDate, formatINR, pct } from "@/lib/format";
-import { eventHref } from "@/lib/routes";
+import { clientHref, eventHref, vendorHref } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import type { AccountSum } from "@/lib/types";
 import { Donut, Legend, MonthlyBars } from "@/components/charts";
@@ -181,14 +181,14 @@ export function OverviewTab({ range }: { range: Range }) {
         </Card>
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
-        <TopList title={t("rep.topVendors")} rows={vendors.data} base="/vendors" />
-        <TopList title={t("rep.topClients")} rows={clients.data} base="/clients" />
+        <TopList title={t("rep.topVendors")} rows={vendors.data} href={vendorHref} />
+        <TopList title={t("rep.topClients")} rows={clients.data} href={clientHref} />
       </div>
     </div>
   );
 }
 
-function TopList({ title, rows, base }: { title: string; rows?: { party_id: string; name: string; amount_paise: number; event_count: number }[]; base: string }) {
+function TopList({ title, rows, href }: { title: string; rows?: { party_id: string; name: string; amount_paise: number; event_count: number }[]; href: (id: string) => string }) {
   const { t } = useSession();
   const top = (rows ?? []).slice(0, 6);
   const max = top[0]?.amount_paise ?? 0;
@@ -204,7 +204,7 @@ function TopList({ title, rows, base }: { title: string; rows?: { party_id: stri
           {top.map((r) => (
             <li key={r.party_id}>
               <div className="mb-1.5 flex items-center justify-between text-[15px]">
-                <Link href={`${base}/${r.party_id}`} className="font-semibold hover:text-brand">
+                <Link href={href(r.party_id)} className="font-semibold hover:text-brand">
                   {r.name}
                 </Link>
                 <Money paise={r.amount_paise} compact className="font-semibold" />
@@ -398,7 +398,7 @@ export function PartiesTab({ range, party }: { range: Range; party: "vendor" | "
     queryFn: () => api.partyReport({ party, date_from: range.from, date_to: range.to }),
   });
   const total = (q.data ?? []).reduce((a, r) => a + r.amount_paise, 0);
-  const base = party === "vendor" ? "/vendors" : "/clients";
+  const partyHref = party === "vendor" ? vendorHref : clientHref;
   return (
     <div>
       <Toolbar
@@ -431,7 +431,7 @@ export function PartiesTab({ range, party }: { range: Range; party: "vendor" | "
             return (
               <tr key={r.party_id}>
                 <Td>
-                  <Link href={`${base}/${r.party_id}`} className="font-semibold hover:text-brand">
+                  <Link href={partyHref(r.party_id)} className="font-semibold hover:text-brand">
                     {r.name}
                   </Link>
                 </Td>
@@ -478,7 +478,7 @@ export function OutstandingTab({ side }: { side: "receivable" | "payable" }) {
   const { orgId, t } = useSession();
   const q = useQuery({ queryKey: ["reports", orgId, "outstanding", side], queryFn: () => api.outstanding(side) });
   const recv = side === "receivable";
-  const partyBase = recv ? "/clients" : "/vendors";
+  const partyHref = recv ? clientHref : vendorHref;
   return (
     <div className="space-y-6">
       <Toolbar
@@ -523,7 +523,7 @@ export function OutstandingTab({ side }: { side: "receivable" | "payable" }) {
                 <tr key={r.txn_id} className="hover:bg-card-soft">
                   <Td>
                     {r.party_id ? (
-                      <Link href={`${partyBase}/${r.party_id}`} className="font-semibold hover:text-brand">
+                      <Link href={partyHref(r.party_id)} className="font-semibold hover:text-brand">
                         {r.party_name}
                       </Link>
                     ) : (
@@ -561,7 +561,7 @@ export function OutstandingTab({ side }: { side: "receivable" | "payable" }) {
               <ul className="mt-4 divide-y divide-line">
                 {q.data.advances.map((a) => (
                   <li key={a.party_id} className="flex items-center justify-between py-2.5 text-[15px]">
-                    <Link href={`${partyBase}/${a.party_id}`} className="font-medium hover:text-brand">
+                    <Link href={partyHref(a.party_id)} className="font-medium hover:text-brand">
                       {a.name}
                     </Link>
                     <Money paise={a.amount_paise} className="font-semibold" />
