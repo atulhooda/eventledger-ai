@@ -1,19 +1,11 @@
 import type { NextConfig } from "next";
 
-// When deployed as its own service (Railway), proxy /api to the backend so the browser
-// talks to one origin and no CORS setup is needed. Example: API_PROXY_URL=https://api.example.com
-const apiProxy = (process.env.API_PROXY_URL || "").replace(/\/$/, "");
-
 const nextConfig: NextConfig = {
-  async rewrites() {
-    return apiProxy
-      ? [
-          { source: "/api/:path*", destination: `${apiProxy}/api/:path*` },
-          { source: "/health", destination: `${apiProxy}/health` },
-        ]
-      : [];
-  },
-  // Client-rendered app (auth session lives in the browser), so no Cache Components / PPR.
+  // The app is fully client-rendered (auth session lives in the browser), so it is exported
+  // as plain files (`out/`) that the FastAPI backend serves from the same origin as the API
+  // (STATIC_DIR, see backend/app/frontend.py). No Node server at runtime, so no rewrites,
+  // redirects, headers, route handlers or Cache Components / PPR.
+  output: "export",
   turbopack: {
     rules: {
       "*.css": {

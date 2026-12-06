@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { downloadCSV, rupees } from "@/lib/csv";
+import { vendorHref } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { useEntry } from "@/components/forms/EntryProvider";
 import { Stars, vendorCategoryLabel } from "@/components/parties/shared";
@@ -120,7 +121,7 @@ export default function VendorsPage() {
             {rows.map((v) => (
               <tr key={v.id} className="hover:bg-card-soft">
                 <Td>
-                  <Link href={`/vendors/${v.id}`} className="font-semibold text-ink hover:text-brand">
+                  <Link href={vendorHref(v.id)} className="font-semibold text-ink hover:text-brand">
                     {v.name}
                   </Link>
                   {!v.is_active && <Badge className="ml-2">{t("common.archived")}</Badge>}

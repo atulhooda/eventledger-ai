@@ -33,6 +33,7 @@ import {
 } from "react";
 import { api, ApiError, newIdempotencyKey } from "@/lib/api";
 import { useInvalidateFinancials } from "@/lib/queries";
+import { appHref } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import type { AiConversation, AiDraft, AiLanguage, AiMessage, AiMode, AiStatus, AiTurn, Lang } from "@/lib/types";
 import { MicError, MicRecorder, type MicErrorCode } from "@/lib/voice/recorder";
@@ -242,7 +243,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       const nav = p.actions?.find((a) => a.type === "navigate");
       // Only in-app paths built by the server's navigate tool are followed.
       if (nav && nav.path.startsWith("/") && !nav.path.startsWith("//") && !(p.drafts?.length ?? 0)) {
-        router.push(nav.path);
+        router.push(appHref(nav.path));
       }
     },
     [qc, orgId, invalidate, router],

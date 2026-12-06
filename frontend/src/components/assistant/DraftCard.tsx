@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Badge, Button, Input, MoneyInput, Select } from "@/components/ui";
 import { cn, formatDate, formatINR } from "@/lib/format";
 import { useLookups } from "@/lib/queries";
+import { appHref } from "@/lib/routes";
 import type { AiDraft, AiIssue } from "@/lib/types";
 import { useAiT, type AiKey } from "@/i18n/ai";
 import { useAssistant } from "./AssistantProvider";
@@ -145,7 +146,7 @@ function ResultLink({ d }: { d: AiDraft }) {
   const t = useAiT();
   const path = d.result?.path;
   // Only in-app paths the server built; never follow anything else.
-  const href = typeof path === "string" && path.startsWith("/") && !path.startsWith("//") ? path : null;
+  const href = typeof path === "string" && path.startsWith("/") && !path.startsWith("//") ? appHref(path) : null;
   return href ? (
     <Link href={href} className="font-semibold text-brand hover:underline">
       {t("ai.draft.view")}

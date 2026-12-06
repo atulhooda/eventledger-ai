@@ -14,6 +14,7 @@ from app.api import ai, auth, events, masters, org, reports, transactions
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.errors import AppError
+from app.frontend import serve_frontend
 
 log = logging.getLogger("engageo")
 settings = get_settings()
@@ -115,3 +116,7 @@ for r in (
     ai.router,
 ):
     app.include_router(r, prefix="/api/v1")
+
+# Last, after every router: the web app only answers what no API route claimed.
+if settings.static_dir:
+    serve_frontend(app, settings.static_dir)

@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { fmt, relDaysT, tEnum } from "@/i18n/dict";
 import { cn, formatCompact, formatDate, formatINR, pct, todayISO } from "@/lib/format";
 import { useLookups } from "@/lib/queries";
+import { eventHref } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { useEntry } from "@/components/forms/EntryProvider";
 import { Donut, Legend, MonthlyBars } from "@/components/charts";
@@ -213,7 +214,7 @@ export default function DashboardPage() {
                   const f = e.financials!;
                   return (
                     <li key={e.id}>
-                      <Link href={`/events/${e.id}`} className="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-2 px-6 py-4 hover:bg-card-soft sm:grid-cols-[2fr_1fr_1fr_1fr]">
+                      <Link href={eventHref(e.id)} className="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-2 px-6 py-4 hover:bg-card-soft sm:grid-cols-[2fr_1fr_1fr_1fr]">
                         <div className="min-w-0">
                           <div className="truncate text-[15.5px] font-semibold">{e.name}</div>
                           <div className="text-[13.5px] text-muted">
@@ -249,7 +250,7 @@ export default function DashboardPage() {
                 <ul className="mt-4 divide-y divide-line">
                   {d.upcoming_events.map((e) => (
                     <li key={e.id}>
-                      <Link href={`/events/${e.id}`} className="flex items-center justify-between gap-3 py-3">
+                      <Link href={eventHref(e.id)} className="flex items-center justify-between gap-3 py-3">
                         <div className="min-w-0">
                           <div className="truncate text-[15.5px] font-semibold">{e.name}</div>
                           <div className="text-[13.5px] text-muted">{e.venue || e.city || tEnum(t, "eventType", e.event_type)}</div>
@@ -301,7 +302,7 @@ export default function DashboardPage() {
               <ul className="mt-4 space-y-4">
                 {d.budget_alerts.map((a) => (
                   <li key={a.event_id}>
-                    <Link href={`/events/${a.event_id}`} className="block">
+                    <Link href={eventHref(a.event_id)} className="block">
                       <div className="mb-1.5 flex items-center justify-between text-[15px]">
                         <span className="font-semibold">
                           {a.event_name} <Badge tone={a.level === "over" ? "neg" : "warn"}>{a.level === "over" ? t("common.overBudget") : t("common.nearBudget")}</Badge>

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { downloadCSV, rupees } from "@/lib/csv";
+import { clientHref } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { useEntry } from "@/components/forms/EntryProvider";
 import { Badge, Button, EmptyState, ErrorState, Input, Money, PageHeader, Pills, Skeleton, Table, Td, Th } from "@/components/ui";
@@ -104,7 +105,7 @@ export default function ClientsPage() {
             {rows.map((c) => (
               <tr key={c.id} className="hover:bg-card-soft">
                 <Td>
-                  <Link href={`/clients/${c.id}`} className="font-semibold text-ink hover:text-brand">
+                  <Link href={clientHref(c.id)} className="font-semibold text-ink hover:text-brand">
                     {c.name}
                   </Link>
                   {!c.is_active && <Badge className="ml-2">{t("common.archived")}</Badge>}

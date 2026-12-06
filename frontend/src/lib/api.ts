@@ -38,15 +38,13 @@ import type {
 } from "./types";
 
 /**
- * API origin. NEXT_PUBLIC_API_URL wins when set. Otherwise the separate FastAPI dev server on
- * localhost:8000 during local development, and the site's own origin when deployed (Vercel
- * serves the backend under /api on the same domain, see vercel.json).
+ * API origin. NEXT_PUBLIC_API_URL wins when set. Otherwise `next dev` talks to the separate
+ * FastAPI dev server on localhost:8000, and the built app (a static export) uses its own
+ * origin, because the FastAPI backend serves both the pages and /api (STATIC_DIR). This holds
+ * on any host and port, localhost included.
  */
 const BASE = (
-  process.env.NEXT_PUBLIC_API_URL ||
-  (typeof window !== "undefined" && !["localhost", "127.0.0.1"].includes(window.location.hostname)
-    ? ""
-    : "http://localhost:8000")
+  process.env.NEXT_PUBLIC_API_URL || (process.env.NODE_ENV === "development" ? "http://localhost:8000" : "")
 ).replace(/\/$/, "");
 
 export class ApiError extends Error {

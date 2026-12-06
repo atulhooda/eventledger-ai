@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, Label, Segmented } from "@/components/ui";
 import { cn } from "@/lib/format";
+import { appHref } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import type { AiLanguage, AiMessage, AiMode } from "@/lib/types";
 import { LANG_LABELS } from "@/i18n/dict";
@@ -308,7 +309,7 @@ function Message({ m }: { m: AiMessage }) {
       {actions.map((x) => (
         <Link
           key={x.path}
-          href={x.path}
+          href={appHref(x.path)}
           className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-card px-3 py-1.5 text-[13px] font-semibold text-brand hover:border-brand"
         >
           {x.label} <ArrowUpRight className="size-3.5" />

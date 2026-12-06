@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { downloadCSV, rupees } from "@/lib/csv";
 import { fmt, tEnum, type Key } from "@/i18n/dict";
 import { cn, formatCompact, formatDate, formatINR, pct } from "@/lib/format";
+import { eventHref } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import type { AccountSum } from "@/lib/types";
 import { Donut, Legend, MonthlyBars } from "@/components/charts";
@@ -277,7 +278,7 @@ export function EventsTab() {
             return (
               <tr key={e.id} className="hover:bg-card-soft">
                 <Td>
-                  <Link href={`/events/${e.id}`} className="font-semibold hover:text-brand">
+                  <Link href={eventHref(e.id)} className="font-semibold hover:text-brand">
                     {e.name}
                   </Link>
                   <div className="text-[13px] text-muted">

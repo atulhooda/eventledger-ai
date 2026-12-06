@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     ai_conversation_retention_days: int = 90
     rate_limit_per_minute: int = 120
 
+    # The exported web app (frontend/out). When set, this process also serves it, on the same
+    # origin as the API. Empty = API only, as before (local dev runs `pnpm dev` separately).
+    static_dir: str = ""
+
     timezone: str = "Asia/Kolkata"
 
     @field_validator("database_url", "test_database_url")
