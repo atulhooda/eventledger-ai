@@ -167,6 +167,19 @@ def test_bad_cloudflare_ranges_fail_at_startup() -> None:
     assert Settings(_env_file=None).client_ip_source == "auto"
 
 
+def test_vercel_style_headers_are_not_believed(use: Callable[..., Settings]) -> None:
+    # Requests through Vercel's rewrite are keyed on Vercel's address (Railway's X-Real-IP): a
+    # caller sending X-Origin-Secret and its own X-Forwarded-For gets no fresh key.
+    use(client_ip_source="railway")
+    for i in range(5):
+        h = {
+            "X-Real-IP": "3.120.0.7",
+            "X-Forwarded-For": f"203.0.113.{i}, 3.120.0.7",
+            "X-Origin-Secret": "s" * 40,
+        }
+        assert cip.client_ip(_req(RAILWAY_EDGE, h)) == "3.120.0.7"
+
+
 def test_built_in_ranges_cover_cloudflare_lists() -> None:
     nets = cip.cloudflare_networks("")
     assert len(nets) == 22
@@ -227,6 +240,19 @@ def test_ip_ceiling_can_be_turned_off(
     use(client_ip_source="railway", rate_limit_per_minute=3, rate_limit_per_ip_per_minute=0)
     monkeypatch.setattr(main, "_hits", SlidingWindow(60))
     c = TestClient(app)
+    assert all(_get(c, "203.0.113.1", token=f"t{i}") == 404 for i in range(10))
+
+
+def test_ip_ceiling_still_applies_when_the_per_token_limit_is_off(
+    use: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use(client_ip_source="railway", rate_limit_per_minute=0, rate_limit_per_ip_per_minute=5)
+    monkeypatch.setattr(main, "_hits", SlidingWindow(60))
+    c = TestClient(app)
+    codes = [_get(c, "203.0.113.1", token=f"made-up-{i}") for i in range(7)]
+    assert codes == [404] * 5 + [429] * 2
+    # Both limits at 0: nothing on /api is limited.
+    use(client_ip_source="railway", rate_limit_per_minute=0, rate_limit_per_ip_per_minute=0)
     assert all(_get(c, "203.0.113.1", token=f"t{i}") == 404 for i in range(10))
 
 

@@ -14,6 +14,7 @@ from alembic import command
 os.environ["AUTH_MODE"] = "dev"
 os.environ["ENVIRONMENT"] = "test"
 os.environ["RATE_LIMIT_PER_MINUTE"] = "0"
+os.environ["RATE_LIMIT_PER_IP_PER_MINUTE"] = "0"
 # AI tests never touch real providers: keys are blanked and providers are mocked per test.
 os.environ["GEMINI_API_KEY"] = ""
 os.environ["SARVAM_API_KEY"] = ""

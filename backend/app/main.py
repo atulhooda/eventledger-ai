@@ -12,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.api import ai, auth, events, masters, org, reports, transactions
-from app.core.client_ip import client_ip
+from app.core.client_ip import client_ip, resolve_source
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.errors import AppError
@@ -34,11 +34,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # own logger, because uvicorn's default logging gives other loggers (like "engageo") no
     # handler, and their INFO lines would vanish. Names and flags only: never a secret or a URL.
     logging.getLogger("uvicorn.error").info(
-        "engageo starting: environment=%s auth_mode=%s api_docs=%s web_app=%s",
+        "engageo starting: environment=%s auth_mode=%s api_docs=%s web_app=%s client_ip=%s",
         settings.environment,
         settings.auth_mode,
         "on" if _api_docs else "off",
         "on" if settings.static_dir else "off",
+        resolve_source(settings.client_ip_source),
     )
     yield
 
@@ -84,7 +85,7 @@ def _rate_limit_checks(request: Request) -> list[tuple[str, int]]:
 @app.middleware("http")
 async def rate_limit(request: Request, call_next: Any) -> Any:
     if (
-        settings.rate_limit_per_minute > 0
+        (settings.rate_limit_per_minute > 0 or settings.rate_limit_per_ip_per_minute > 0)
         and request.url.path.startswith("/api/")
         and not _hits.allow(_rate_limit_checks(request))
     ):

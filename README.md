@@ -94,11 +94,11 @@ Railway reads **no `railway.json`** for this service: config-as-code is deprecat
 
 **Runtime variables.** `ENVIRONMENT=production` (the image's default; setting it on the service as well does no harm), `DATABASE_URL`, `AUTH_MODE` and its settings (`SUPABASE_URL`, `SUPABASE_JWT_SECRET` for a legacy HS256 project; or `LOGIN_USERNAME`, `LOGIN_PASSWORD`, `LOGIN_USER_ID`, `AUTH_SECRET`), `STORAGE_BACKEND=supabase` (required: unset means `local`, which production refuses at start) with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (needed in **every** `AUTH_MODE`, `password` included: with `STORAGE_BACKEND=supabase` but without these two the service starts, but storing or opening a receipt fails), and the AI keys. Secrets are runtime variables only, never build arguments. `CORS_ORIGINS` is not needed for the web app, which is on the same origin.
 
-**Client IP for rate limits and the login lockout.** The `/api` rate limits and the failed-login lockout count per client IP. On Railway (detected from `RAILWAY_SERVICE_ID` / `RAILWAY_ENVIRONMENT_ID`) that IP is Railway's `X-Real-IP`, or Cloudflare's `CF-Connecting-IP` when `X-Real-IP` is one of Cloudflare's published addresses; a `CF-Connecting-IP` from anywhere else is ignored, and `X-Forwarded-For` is never read, since its first entry is whatever the client sent. IPv6 clients count per /64. Nothing is authorized by this IP; it only decides who shares a limit.
+**Client IP for rate limits and the login lockout.** The `/api` rate limits and the failed-login lockout count per client IP. On Railway (detected from `RAILWAY_SERVICE_ID` / `RAILWAY_ENVIRONMENT_ID`) that IP is Railway's `X-Real-IP`, or Cloudflare's `CF-Connecting-IP` when `X-Real-IP` is one of Cloudflare's published addresses; a `CF-Connecting-IP` from anywhere else is ignored, and `X-Forwarded-For` is never read, since its first entry is whatever the client sent. IPv6 clients count per /64. Nothing is authorized by this IP; it only decides who shares a limit. The start log line shows which source is in use (`client_ip=railway` or `client_ip=direct`); on Railway it must say `railway`.
 
 - `CLIENT_IP_SOURCE`: `auto` (default; `railway` on Railway, else `direct`), `railway`, or `direct` (the TCP peer: local runs, or a server with no proxy in front).
 - `CLOUDFLARE_IP_RANGES`: comma-separated CIDRs that replace the built-in copy of <https://www.cloudflare.com/ips-v4> and <https://www.cloudflare.com/ips-v6> (fetched 2026-12-07). Set it only if Cloudflare adds ranges before the code is updated; a value that is not a CIDR stops the service at start.
-- `RATE_LIMIT_PER_MINUTE` (default 120): per client IP for requests without a sign-in token, and per token for requests with one. `RATE_LIMIT_PER_IP_PER_MINUTE` (default 600): the ceiling one IP shares across all its tokens, so made-up tokens cannot dodge the limit. An office behind one IP shares that ceiling; raise it if it is crowded. `0` turns either off.
+- `RATE_LIMIT_PER_MINUTE` (default 120): per client IP for requests without a sign-in token, and per token for requests with one. `RATE_LIMIT_PER_IP_PER_MINUTE` (default 600): the ceiling one IP shares across all its tokens, so made-up tokens cannot dodge the limit. An office behind one IP shares that ceiling; raise it if it is crowded. `RATE_LIMIT_PER_MINUTE=0` turns off the per-IP limit for requests without a token and the per-token limit, but leaves the ceiling; `RATE_LIMIT_PER_IP_PER_MINUTE=0` turns off only the ceiling; both `0` turns off every `/api` limit.
 
 ### Behind a Cloudflare custom domain
 
@@ -119,27 +119,35 @@ The service sits behind a **proxied** Cloudflare hostname (`app.example.com` bel
 - **Rocket Loader** (defers and rewrites the app's scripts) and **Email Address Obfuscation** (on by default; rewrites HTML). A Configuration Rule can turn either off for this hostname only.
 - **Bot Fight Mode:** it covers the whole zone, rules cannot skip it, and it may challenge the app's `/api` calls.
 - **Auto Minify** is deprecated; on an older zone, check that it is off.
+- **Pseudo IPv4** (Network): keep it **Off** or **Add Header**, never **Overwrite Headers**. Overwrite replaces `CF-Connecting-IP` with a made-up IPv4 address per IPv6 address, so an IPv6 visitor gets a fresh lockout for every address in their /64.
+- **Remove visitor IP headers** (Rules → Managed Transforms): keep it off. Without `CF-Connecting-IP` every visitor is counted as the Cloudflare address they came through, so many share one lockout and one set of limits.
 - **No *Cache Everything* or Edge TTL rule** for this host. The defaults are right: `/_next/static/*` (hashed names, `immutable`) is cached; pages (`no-cache`) and API JSON are not.
 
 **Known limits**
 
 - **125 s:** Cloudflare returns error 524 when the origin sends no response within 125 s (only Enterprise can change this). AI turns are answered in one response. A normal turn takes seconds, but when Gemini or Sarvam are timing out, retries allow about 92 s per upstream call and a turn makes several, so a bad turn can pass 125 s. The server still finishes it; the user sees an error.
-- **Login lockout** (`AUTH_MODE=password`): 10 wrong logins from one client IP (see *Client IP* above) lock that IP out for 15 minutes. Forged `X-Forwarded-For` or `CF-Connecting-IP` headers do not change the IP it counts. One gap remains while the Railway-provided `*.up.railway.app` address is reachable: a Cloudflare Worker on someone else's account calls it from a Cloudflare address and may set `CF-Connecting-IP` to anything. Once the custom domain works, remove that address (service → Settings → Networking). For defence in depth you can also add a Cloudflare WAF **rate limiting rule**: URI path equals `/api/v1/auth/login`, counted per IP (e.g. 5 requests per 10 s), action Block. It only covers requests that come through Cloudflare.
+- **Login lockout** (`AUTH_MODE=password`): 10 wrong logins from one client IP (see *Client IP* above) lock that IP out for 15 minutes: everyone who shares that public IPv4 address (a whole office or home network behind one router) or that IPv6 /64. Forged `X-Forwarded-For` or `CF-Connecting-IP` headers do not change the IP it counts. One gap remains while the Railway-provided `*.up.railway.app` address is reachable: a Cloudflare Worker on someone else's account calls it from a Cloudflare address and may set `CF-Connecting-IP` to anything. Once the custom domain works, remove that address (service → Settings → Networking); run the lockout check below against it first. For defence in depth you can also add a Cloudflare WAF **rate limiting rule**: URI path equals `/api/v1/auth/login`, counted per IP (e.g. 5 requests per 10 s), action Block. It only covers requests that come through Cloudflare.
+- **Vercel playground:** requests that reach the API through the Vercel playground's rewrite (`vercel.json`) all arrive from Vercel's addresses, so they share one lockout key and one per-IP ceiling: one person's 10 wrong logins there lock out everyone else using it for 15 minutes. Do not use the playground for real sign-ins; real users use the Railway/Cloudflare address. Removing the `*.up.railway.app` address also breaks the playground, since its rewrite targets that address.
 - **Uploads:** Cloudflare Free and Pro accept requests up to 100 MB, above the app's 15 MB receipt limit.
 
 **Check after the switch:** `curl -sI https://app.example.com/` gives 200 with `server: cloudflare` and `strict-transport-security`; `/health` gives 200; `/docs` gives 404; `http://` gives a 301 to `https://`; a `/_next/static/...js` URL fetched twice shows `cf-cache-status: HIT`.
 
-**Check the login lockout** (`AUTH_MODE=password`). This locks the machine you run it from out of sign-in for 15 minutes, so run it from one you can spare (a phone hotspot will do). Each try sends a wrong password with made-up client headers; tries 1–10 must give `401` and try 11 must give `429`. If try 11 still gives `401`, the lockout is being dodged: do not go live with password sign-in.
+**Check the login lockout** (`AUTH_MODE=password`). Each run locks the network you run it from out of sign-in for 15 minutes: everyone behind the same public IP (or IPv6 /64), not just your machine. So run it from a network nobody else needs, such as a phone hotspot on mobile data, and use a different one for each step.
+
+1. The deploy log's `engageo starting` line says `client_ip=railway`.
+2. Run the loop below against the `*.up.railway.app` address (`BASE=https://xxxx.up.railway.app`), **before** that address is removed. This is the only run that shows Railway's edge replaces a client-sent `X-Real-IP`: Cloudflare strips that header itself, so a run through the custom domain says nothing about it.
+3. From another network, run it against the custom domain (`BASE=https://app.example.com`).
+4. From a third network (or after the 15 minutes), a wrong login must give `401`, not `429`. A `429` here means every visitor is sharing one key (for example `client_ip=direct` on Railway, or one of the Cloudflare settings above): do not go live with password sign-in.
+
+In steps 2 and 3, each try sends a wrong password with made-up client headers; tries 1–10 must give `401` and try 11 must give `429`. If try 11 still gives `401`, the lockout is being dodged: do not go live with password sign-in.
 
 ```sh
 for i in $(seq 1 11); do
-  curl -s -o /dev/null -w "$i %{http_code}\n" -X POST https://app.example.com/api/v1/auth/login \
+  curl -s -o /dev/null -w "$i %{http_code}\n" -X POST "$BASE/api/v1/auth/login" \
     -H 'Content-Type: application/json' -d '{"username":"lockout-check","password":"wrong"}' \
     -H "X-Forwarded-For: 10.0.$i.1" -H "CF-Connecting-IP: 10.1.$i.1" -H "X-Real-IP: 10.2.$i.1"
 done
 ```
-
-If the `*.up.railway.app` address is still attached, run it against that address too (from another machine, or after the 15 minutes).
 
 ### Other notes
 
