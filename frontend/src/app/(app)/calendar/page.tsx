@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { fmt, type Key } from "@/i18n/dict";
 import { cn, formatDate, todayISO } from "@/lib/format";
+import { eventHref } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import type { EventItem } from "@/lib/types";
 import { Button, Card, EmptyState, ErrorState, PageHeader, Pills, Skeleton } from "@/components/ui";
@@ -171,7 +172,7 @@ export default function CalendarPage() {
                         return (
                           <Link
                             key={e.id}
-                            href={`/events/${e.id}`}
+                            href={eventHref(e.id)}
                             title={`${e.name}${e.client_name ? ` · ${e.client_name}` : ""}`}
                             className={cn(
                               "block truncate rounded-md px-2 py-1 text-[12px] font-semibold leading-tight hover:opacity-85",
@@ -235,7 +236,7 @@ function MonthRow({ e }: { e: EventItem }) {
   const { t } = useSession();
   const [s, end] = spanOf(e);
   return (
-    <Link href={`/events/${e.id}`} className="flex items-center gap-4 px-5 py-4 hover:bg-card-soft">
+    <Link href={eventHref(e.id)} className="flex items-center gap-4 px-5 py-4 hover:bg-card-soft">
       <div className="w-14 shrink-0 text-center">
         <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">{t(monthShortKey(Number(s.slice(5, 7))))}</div>
         <div className="text-[24px] font-extrabold leading-none num">{Number(s.slice(8))}</div>

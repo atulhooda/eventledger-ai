@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { fmt, tEnum } from "@/i18n/dict";
 import { formatCompact, formatDate, pct } from "@/lib/format";
+import { eventHref } from "@/lib/routes";
 import { useCan, useSession } from "@/lib/session";
 import type { EventItem } from "@/lib/types";
 import { useEntry } from "@/components/forms/EntryProvider";
@@ -106,7 +107,7 @@ function EventCard({ e }: { e: EventItem }) {
   const f = e.financials;
   const isPipeline = PIPELINE.includes(e.status);
   return (
-    <Link href={`/events/${e.id}`} className="block">
+    <Link href={eventHref(e.id)} className="block">
       <Card className="flex h-full flex-col p-6 transition-shadow hover:shadow-md">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">

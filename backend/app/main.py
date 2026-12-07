@@ -1,6 +1,8 @@
 import logging
 import time
 from collections import defaultdict, deque
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -14,11 +16,40 @@ from app.api import ai, auth, events, masters, org, reports, transactions
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.errors import AppError
+from app.frontend import serve_frontend
 
 log = logging.getLogger("engageo")
 settings = get_settings()
 
-app = FastAPI(title=f"{settings.app_name} API", version="0.1.0")
+# No interactive API docs in production: Swagger UI and ReDoc load third-party JavaScript from
+# a CDN (no integrity check), and with STATIC_DIR they would share the web app's origin, where
+# the sign-in token is stored. Development and test keep /docs, /redoc and /openapi.json.
+_api_docs = settings.environment != "production"
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # One line per start, so the deploy logs show the mode the service is really in. uvicorn's
+    # own logger, because uvicorn's default logging gives other loggers (like "engageo") no
+    # handler, and their INFO lines would vanish. Names and flags only: never a secret or a URL.
+    logging.getLogger("uvicorn.error").info(
+        "engageo starting: environment=%s auth_mode=%s api_docs=%s web_app=%s",
+        settings.environment,
+        settings.auth_mode,
+        "on" if _api_docs else "off",
+        "on" if settings.static_dir else "off",
+    )
+    yield
+
+
+app = FastAPI(
+    title=f"{settings.app_name} API",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url="/docs" if _api_docs else None,
+    redoc_url="/redoc" if _api_docs else None,
+    openapi_url="/openapi.json" if _api_docs else None,
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -115,3 +146,7 @@ for r in (
     ai.router,
 ):
     app.include_router(r, prefix="/api/v1")
+
+# Last, after every router: the web app only answers what no API route claimed.
+if settings.static_dir:
+    serve_frontend(app, settings.static_dir)

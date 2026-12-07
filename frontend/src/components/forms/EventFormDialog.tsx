@@ -6,6 +6,7 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 import { fmt } from "@/i18n/dict";
 import { useLookups } from "@/lib/queries";
+import { eventHref } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { EVENT_STATUSES, EVENT_TYPES, type EventDetail, type EventStatus, type EventType } from "@/lib/types";
 import { Button, Dialog, Field, Input, MoneyInput, Select, Textarea, useToast } from "@/components/ui";
@@ -75,7 +76,7 @@ export function EventFormDialog({
       await Promise.all(["events", "event", "dashboard", "clients"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
       toast(editing ? t("eventForm.updated") : fmt(t("eventForm.created"), { name: ev.name }));
       onOpenChange(false);
-      if (!editing) router.push(`/events/${ev.id}`);
+      if (!editing) router.push(eventHref(ev.id));
     },
     onError: (e) => setError(e instanceof Error ? e.message : t("common.couldNotSave")),
   });

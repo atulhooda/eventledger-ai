@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { fmt, tEnum } from "@/i18n/dict";
 import { formatDate, formatINR } from "@/lib/format";
 import { useInvalidateFinancials } from "@/lib/queries";
+import { clientHref, eventHref, vendorHref } from "@/lib/routes";
 import { useCan, useSession } from "@/lib/session";
 import { useEntry } from "@/components/forms/EntryProvider";
 import { Badge, Button, Dialog, Field, Input, Label, Skeleton, useToast } from "@/components/ui";
@@ -69,9 +70,9 @@ export function TxnDetail({ id, onClose }: { id: string | null; onClose: () => v
         [tr("common.type"), kindLabel(tr, t.kind)],
         [tr("common.date"), formatDate(t.txn_date, { year: true })],
         [tr("common.category"), t.category_name],
-        [tr("common.event"), t.event_name && t.event_id ? <Link className="text-brand" href={`/events/${t.event_id}`}>{t.event_name}</Link> : null],
-        [tr("common.client"), t.client_name && t.client_id ? <Link className="text-brand" href={`/clients/${t.client_id}`}>{t.client_name}</Link> : null],
-        [tr("common.vendor"), t.vendor_name && t.vendor_id ? <Link className="text-brand" href={`/vendors/${t.vendor_id}`}>{t.vendor_name}</Link> : null],
+        [tr("common.event"), t.event_name && t.event_id ? <Link className="text-brand" href={eventHref(t.event_id)}>{t.event_name}</Link> : null],
+        [tr("common.client"), t.client_name && t.client_id ? <Link className="text-brand" href={clientHref(t.client_id)}>{t.client_name}</Link> : null],
+        [tr("common.vendor"), t.vendor_name && t.vendor_id ? <Link className="text-brand" href={vendorHref(t.vendor_id)}>{t.vendor_name}</Link> : null],
         [tr("det.paidVia"), t.payment_method ? `${tr(`method.${t.payment_method}`)}${t.money_account_name ? ` · ${t.money_account_name}` : ""}` : t.money_account_name],
         [tr("det.toAccount"), t.to_money_account_name],
         [tr("det.tax"), t.tax_paise ? formatINR(t.tax_paise) : null],

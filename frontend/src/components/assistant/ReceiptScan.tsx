@@ -40,7 +40,9 @@ export function ReceiptScanDialog({ open, onOpenChange }: { open: boolean; onOpe
   const t = useAiT();
   const a = useAssistant();
   const lk = useLookups();
-  const [eventId, setEventId] = useState<string>(a.pageEventId ?? "");
+  // Follows the event on screen (which can resolve after this mounts) until the user picks one.
+  const [picked, setPicked] = useState<string | null>(null);
+  const eventId = picked ?? a.pageEventId ?? "";
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [result, setResult] = useState<AiReceiptResult | null>(null);
@@ -72,7 +74,7 @@ export function ReceiptScanDialog({ open, onOpenChange }: { open: boolean; onOpe
         <div className="space-y-4">
           <label className="block">
             <span className="mb-1.5 block text-[14px] font-medium text-ink">{t("ai.scan.event")}</span>
-            <Select value={eventId} onChange={(e) => setEventId(e.target.value)}>
+            <Select value={eventId} onChange={(e) => setPicked(e.target.value)}>
               <option value="">{t("ai.f.none")}</option>
               {lk.events.map((ev) => (
                 <option key={ev.id} value={ev.id}>

@@ -30,6 +30,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { cn, formatINR } from "@/lib/format";
+import { clientHref, eventHref, vendorHref } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { LANG_LABELS, fmt, relDaysT, type Key } from "@/i18n/dict";
 import type { Lang } from "@/lib/types";
@@ -230,14 +231,19 @@ function Alerts() {
   const items = [
     ...(q.data?.budget_alerts ?? []).map((a) => ({
       key: `b${a.event_id}`,
-      href: `/events/${a.event_id}`,
+      href: eventHref(a.event_id),
       tone: a.level === "over" ? "neg" : "warn",
       title: fmt(t(a.level === "over" ? "shell.overBudget" : "shell.nearBudget"), { name: a.event_name }),
       sub: fmt(t("shell.spentOf"), { spent: formatINR(a.spent_paise), budget: formatINR(a.budget_paise) }),
     })),
     ...(q.data?.deadlines ?? []).map((d) => ({
       key: `d${d.txn_id}`,
-      href: d.side === "receive" ? `/clients/${d.party_id}` : `/vendors/${d.party_id}`,
+      // A bill with no client/vendor has no party page: open the bill itself.
+      href: !d.party_id
+        ? `/transactions?open=${d.txn_id}`
+        : d.side === "receive"
+          ? clientHref(d.party_id)
+          : vendorHref(d.party_id),
       tone: d.days_overdue > 0 ? "neg" : "brand",
       title: fmt(t(d.side === "receive" ? "shell.collect" : "shell.pay"), { amt: formatINR(d.outstanding_paise), name: d.party_name ?? "—" }),
       sub: d.days_overdue > 0 ? fmt(t("rep.daysOverdue"), { n: d.days_overdue }) : fmt(t("dash.dueWhen"), { when: relDaysT(t, d.due) }),

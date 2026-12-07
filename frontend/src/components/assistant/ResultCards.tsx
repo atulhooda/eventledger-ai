@@ -3,6 +3,7 @@
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { formatINR, cn } from "@/lib/format";
+import { appHref, eventHref } from "@/lib/routes";
 import type { AiCard, AiDailyReview } from "@/lib/types";
 import { useAiT } from "@/i18n/ai";
 
@@ -14,7 +15,7 @@ export function ResultCard({ card }: { card: AiCard }) {
       <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
         <div className="truncate font-mono text-[11px] uppercase tracking-[0.2em] text-muted">{card.title}</div>
         {"link" in card && card.link && (
-          <Link href={card.link} className="flex shrink-0 items-center gap-1 text-[12.5px] font-semibold text-brand hover:underline">
+          <Link href={appHref(card.link)} className="flex shrink-0 items-center gap-1 text-[12.5px] font-semibold text-brand hover:underline">
             {t("ai.card.open")} <ArrowUpRight className="size-3.5" />
           </Link>
         )}
@@ -82,7 +83,7 @@ function Table({ columns, rows, links }: { columns: string[]; rows: (string | nu
               {r.map((cell, ci) => (
                 <td key={ci} className={cn("px-4 py-2", ci > 0 && "text-right num", ci === 0 && "font-medium")}>
                   {ci === 0 && links?.[ri] ? (
-                    <Link href={links[ri]!} className="text-brand hover:underline">
+                    <Link href={appHref(links[ri]!)} className="text-brand hover:underline">
                       {cell}
                     </Link>
                   ) : (
@@ -126,7 +127,7 @@ export function Review({ data }: { data: AiDailyReview }) {
           <ul className="space-y-1 text-[13.5px]">
             {data.budget_warnings.map((w) => (
               <li key={w.id}>
-                <Link href={`/events/${w.id}`} className="hover:underline">
+                <Link href={eventHref(w.id)} className="hover:underline">
                   {w.event}
                 </Link>{" "}
                 <span className="text-muted">· {w.used}</span>
@@ -141,7 +142,7 @@ export function Review({ data }: { data: AiDailyReview }) {
           <ul className="space-y-1 text-[13.5px]">
             {data.upcoming_events.map((e) => (
               <li key={e.id} className="flex justify-between gap-2">
-                <Link href={`/events/${e.id}`} className="truncate hover:underline">
+                <Link href={eventHref(e.id)} className="truncate hover:underline">
                   {e.name}
                 </Link>
                 <span className="shrink-0 text-muted">{e.date}</span>

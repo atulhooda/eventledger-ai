@@ -9,6 +9,7 @@ import { downloadCSV, rupees } from "@/lib/csv";
 import { fmt } from "@/i18n/dict";
 import { formatINR } from "@/lib/format";
 import { useLookups } from "@/lib/queries";
+import { recordIdParam } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import type { TxnKind } from "@/lib/types";
 import { useEntry } from "@/components/forms/EntryProvider";
@@ -54,7 +55,8 @@ function TransactionsInner() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [limit, setLimit] = useState(PAGE);
-  const openId = params.get("open");
+  // ?open= comes from the address, which anyone can craft: only a record id (a UUID) is opened.
+  const openId = recordIdParam(params, "open");
 
   useEffect(() => {
     const id = setTimeout(() => setQ(search), 300);

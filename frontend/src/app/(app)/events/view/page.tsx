@@ -3,9 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Pencil, Trash2, Wallet } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { api } from "@/lib/api";
+import { clientHref, recordIdParam } from "@/lib/routes";
 import { fmt, tEnum } from "@/i18n/dict";
 import { formatCompact, formatDate, formatINR, pct } from "@/lib/format";
 import { useCan, useSession } from "@/lib/session";
@@ -31,7 +32,21 @@ import { TaskList } from "@/components/events/TaskList";
 import { StatusBadge, statusLabel } from "@/components/events/status";
 
 export default function EventWorkspacePage() {
-  const { id } = useParams<{ id: string }>();
+  return (
+    <Suspense fallback={<Skeleton className="h-96" />}>
+      <EventFromQuery />
+    </Suspense>
+  );
+}
+
+/** The event id comes from ?id= because the app is a static export (see lib/routes.ts). */
+function EventFromQuery() {
+  // Only a record id (a UUID) ever reaches the API; anything else is "could not load".
+  const id = recordIdParam(useSearchParams(), "id");
+  return id ? <EventWorkspace key={id} id={id} /> : <ErrorState error={null} />;
+}
+
+function EventWorkspace({ id }: { id: string }) {
   const { orgId, t } = useSession();
   const can = useCan();
   const entry = useEntry();
@@ -104,7 +119,7 @@ export default function EventWorkspacePage() {
           <div className="mt-3 flex flex-wrap items-center gap-2 text-[15px] text-muted">
             <StatusBadge status={ev.status} />
             {ev.client_id && ev.client_name ? (
-              <Link href={`/clients/${ev.client_id}`} className="font-medium text-brand">
+              <Link href={clientHref(ev.client_id)} className="font-medium text-brand">
                 {ev.client_name}
               </Link>
             ) : (
@@ -248,7 +263,7 @@ export default function EventWorkspacePage() {
             <dl className="mt-4 divide-y divide-line text-[14.5px]">
               {(
                 [
-                  [t("common.client"), ev.client_id && ev.client_name ? <Link key="c" className="text-brand" href={`/clients/${ev.client_id}`}>{ev.client_name}</Link> : "—"],
+                  [t("common.client"), ev.client_id && ev.client_name ? <Link key="c" className="text-brand" href={clientHref(ev.client_id)}>{ev.client_name}</Link> : "—"],
                   [t("event.dates"), ev.start_date ? `${formatDate(ev.start_date, { year: true })}${ev.end_date && ev.end_date !== ev.start_date ? ` → ${formatDate(ev.end_date, { year: true })}` : ""}` : t("common.notSet")],
                   [t("common.venue"), ev.venue || "—"],
                   [t("common.city"), ev.city || "—"],

@@ -3,9 +3,10 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Mail, MapPin, Phone } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useMemo } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useMemo } from "react";
 import { api } from "@/lib/api";
+import { eventHref, recordIdParam } from "@/lib/routes";
 import { fmt } from "@/i18n/dict";
 import { formatCompact, formatDate } from "@/lib/format";
 import { useInvalidateFinancials } from "@/lib/queries";
@@ -16,7 +17,21 @@ import { DetailRow, StatementCard, Stars, maskAccount, vendorCategoryLabel } fro
 import { Badge, Button, Card, EmptyState, ErrorState, Label, Money, Skeleton, Stat, useToast } from "@/components/ui";
 
 export default function VendorDetailPage() {
-  const { id } = useParams<{ id: string }>();
+  return (
+    <Suspense fallback={<Skeleton className="h-96" />}>
+      <VendorFromQuery />
+    </Suspense>
+  );
+}
+
+/** The vendor id comes from ?id= because the app is a static export (see lib/routes.ts). */
+function VendorFromQuery() {
+  // Only a record id (a UUID) ever reaches the API; anything else is "could not load".
+  const id = recordIdParam(useSearchParams(), "id");
+  return id ? <VendorDetail key={id} id={id} /> : <ErrorState error={null} />;
+}
+
+function VendorDetail({ id }: { id: string }) {
   const { orgId, t } = useSession();
   const can = useCan();
   const entry = useEntry();
@@ -158,7 +173,7 @@ export default function VendorDetailPage() {
                   {key === "_general" ? (
                     <span className="text-[15.5px] font-semibold">{g.name}</span>
                   ) : (
-                    <Link href={`/events/${key}`} className="text-[15.5px] font-semibold hover:text-brand">
+                    <Link href={eventHref(key)} className="text-[15.5px] font-semibold hover:text-brand">
                       {g.name}
                     </Link>
                   )}

@@ -3,8 +3,10 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Mail, MapPin, Phone } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { api } from "@/lib/api";
+import { eventHref, recordIdParam } from "@/lib/routes";
 import { fmt, tEnum } from "@/i18n/dict";
 import { formatCompact, formatDate } from "@/lib/format";
 import { useInvalidateFinancials } from "@/lib/queries";
@@ -30,7 +32,7 @@ function EventList({ events, empty }: { events: EventItem[]; empty: string }) {
     <ul className="divide-y divide-line">
       {events.map((e) => (
         <li key={e.id}>
-          <Link href={`/events/${e.id}`} className="flex items-center justify-between gap-3 py-3 hover:text-brand">
+          <Link href={eventHref(e.id)} className="flex items-center justify-between gap-3 py-3 hover:text-brand">
             <div className="min-w-0">
               <div className="truncate text-[15px] font-semibold">{e.name}</div>
               <div className="text-[13.5px] text-muted">
@@ -48,7 +50,21 @@ function EventList({ events, empty }: { events: EventItem[]; empty: string }) {
 }
 
 export default function ClientDetailPage() {
-  const { id } = useParams<{ id: string }>();
+  return (
+    <Suspense fallback={<Skeleton className="h-96" />}>
+      <ClientFromQuery />
+    </Suspense>
+  );
+}
+
+/** The client id comes from ?id= because the app is a static export (see lib/routes.ts). */
+function ClientFromQuery() {
+  // Only a record id (a UUID) ever reaches the API; anything else is "could not load".
+  const id = recordIdParam(useSearchParams(), "id");
+  return id ? <ClientDetail key={id} id={id} /> : <ErrorState error={null} />;
+}
+
+function ClientDetail({ id }: { id: string }) {
   const { orgId, t } = useSession();
   const can = useCan();
   const entry = useEntry();

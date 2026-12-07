@@ -20,7 +20,7 @@
  */
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -29,10 +29,12 @@ import {
   useMemo,
   useRef,
   useState,
+  Suspense,
   type ReactNode,
 } from "react";
 import { api, ApiError, newIdempotencyKey } from "@/lib/api";
 import { useInvalidateFinancials } from "@/lib/queries";
+import { appHref, eventIdOnPage } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import type { AiConversation, AiDraft, AiLanguage, AiMessage, AiMode, AiStatus, AiTurn, Lang } from "@/lib/types";
 import { MicError, MicRecorder, type MicErrorCode } from "@/lib/voice/recorder";
@@ -80,7 +82,6 @@ interface AssistantCtx {
 
 const Ctx = createContext<AssistantCtx | null>(null);
 const PREFS_KEY = "engageo.ai.prefs.v1";
-const EVENT_PAGE = /^\/events\/([0-9a-f-]{36})/i;
 
 type Prefs = { language: AiLanguage; voiceReplies: boolean };
 
@@ -98,11 +99,24 @@ const REVIEW_STARTER: Record<Lang, string> = {
   mr: "दिवसाचा आढावा द्या",
 };
 
+/**
+ * Reports the event on screen (/events/view?id=<uuid>) to the provider. It reads the query
+ * string, so it sits in its own <Suspense>: useSearchParams() in the provider itself would make
+ * the whole app shell skip static prerendering. It re-reports on a query-only move between two
+ * event pages.
+ */
+function PageEventWatcher({ onChange }: { onChange: (id: string | null) => void }) {
+  const id = eventIdOnPage(usePathname(), useSearchParams());
+  useEffect(() => {
+    onChange(id);
+  }, [id, onChange]);
+  return null;
+}
+
 export function AssistantProvider({ children }: { children: ReactNode }) {
   const { orgId, prefs: uiPrefs } = useSession();
   const qc = useQueryClient();
   const router = useRouter();
-  const pathname = usePathname();
   const invalidate = useInvalidateFinancials();
   const uiLang = uiPrefs.lang;
   const tr = useCallback((k: AiKey) => aiTranslate(uiLang, k), [uiLang]);
@@ -130,7 +144,8 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const convRef = useRef<string | null>(conversationId);
   const modeRef = useRef<AiMode>("chat");
 
-  const pageEventId = pathname.match(EVENT_PAGE)?.[1] ?? null;
+  // The event on screen, set by <PageEventWatcher> below; null on every other page.
+  const [pageEventId, setPageEventId] = useState<string | null>(null);
 
   const status = useQuery({
     queryKey: ["ai", orgId, "status"],
@@ -242,7 +257,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       const nav = p.actions?.find((a) => a.type === "navigate");
       // Only in-app paths built by the server's navigate tool are followed.
       if (nav && nav.path.startsWith("/") && !nav.path.startsWith("//") && !(p.drafts?.length ?? 0)) {
-        router.push(nav.path);
+        router.push(appHref(nav.path));
       }
     },
     [qc, orgId, invalidate, router],
@@ -628,7 +643,14 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     busyDrafts,
     speechAvailable,
   };
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      <Suspense fallback={null}>
+        <PageEventWatcher onChange={setPageEventId} />
+      </Suspense>
+      {children}
+    </Ctx.Provider>
+  );
 }
 
 export function useAssistant(): AssistantCtx {
