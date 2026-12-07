@@ -7,12 +7,15 @@ from typing import Any
 import jwt
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine, func, select
+from sqlalchemy.orm import Session
 
 import app.api.auth as auth_api
 import app.core.auth as core_auth
 import app.core.client_ip as client_ip_mod
 from app.core.config import Settings, get_settings
 from app.core.ratelimit import SlidingWindow
+from app.models import User
 
 SECRET = "x" * 40
 
@@ -184,3 +187,62 @@ def test_password_mode_settings_are_validated() -> None:
         Settings(**base, login_user_id="", auth_secret=SECRET)
     with pytest.raises(ValueError, match="at least 32"):
         Settings(**base, login_user_id=str(uuid.uuid4()), auth_secret="short")
+
+
+@pytest.fixture
+def fresh_login(monkeypatch: pytest.MonkeyPatch, password_mode: Any) -> uuid.UUID:
+    """Password mode whose LOGIN_USER_ID has no row yet, as on a fresh production database."""
+    fresh = uuid.uuid4()
+    s = auth_api.get_settings().model_copy(update={"login_user_id": str(fresh)})
+    monkeypatch.setattr(auth_api, "get_settings", lambda: s)
+    monkeypatch.setattr(core_auth, "get_settings", lambda: s)
+    return fresh
+
+
+def test_first_login_creates_the_account(
+    client: TestClient, engine: Engine, fresh_login: uuid.UUID
+) -> None:
+    with Session(engine) as db:
+        assert db.get(User, fresh_login) is None
+    r = _login(client, "admin", "s3cret@321")
+    assert r.status_code == 200, r.text
+    me = client.get("/api/v1/me", headers={"Authorization": f"Bearer {r.json()['access_token']}"})
+    assert me.status_code == 200, me.text
+    assert me.json()["id"] == str(fresh_login)
+    assert me.json()["memberships"] == []  # the business is created on the setup page
+    with Session(engine) as db:
+        user = db.get(User, fresh_login)
+        assert user is not None
+        assert (
+            user.email == f"{fresh_login}@users.invalid"
+        )  # LOGIN_USERNAME "admin" is not an email
+
+
+def test_a_wrong_password_creates_nothing(
+    client: TestClient, engine: Engine, fresh_login: uuid.UUID
+) -> None:
+    assert _login(client, "admin", "nope").status_code == 401
+    assert _login(client, "root", "s3cret@321").status_code == 401
+    with Session(engine) as db:
+        assert db.get(User, fresh_login) is None
+
+
+def test_the_next_login_reuses_the_account(
+    client: TestClient, engine: Engine, fresh_login: uuid.UUID
+) -> None:
+    assert _login(client, "admin", "s3cret@321").status_code == 200
+    assert _login(client, "admin", "s3cret@321").status_code == 200
+    with Session(engine) as db:
+        assert db.scalar(select(func.count()).select_from(User).where(User.id == fresh_login)) == 1
+
+
+def test_an_email_login_name_becomes_the_account_email(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, engine: Engine, fresh_login: uuid.UUID
+) -> None:
+    s = auth_api.get_settings().model_copy(update={"login_username": "Owner@Example.com"})
+    monkeypatch.setattr(auth_api, "get_settings", lambda: s)
+    monkeypatch.setattr(core_auth, "get_settings", lambda: s)
+    assert _login(client, "owner@example.com", "s3cret@321").status_code == 200
+    with Session(engine) as db:
+        user = db.get(User, fresh_login)
+        assert user is not None and user.email == "owner@example.com"

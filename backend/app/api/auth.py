@@ -6,6 +6,8 @@ import uuid
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import issue_session_token
@@ -41,6 +43,27 @@ def _same(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode(), b.encode())
 
 
+def _create_login_account(db: Session, user_id: uuid.UUID, username: str) -> None:
+    """Create the user row for the one shared login on its first correct sign-in.
+
+    A fresh production database has no row for LOGIN_USER_ID, and the seed script refuses to run
+    in production. The ID and password were just checked against the environment, so create the
+    row here, as AUTH_MODE=supabase does on a first valid token. The business itself is created
+    on the setup page (POST /orgs), which makes this user its owner.
+    """
+    name = username.strip().lower()
+    email = name if "@" in name else f"{user_id}@users.invalid"
+    if db.scalar(select(User.id).where(User.email == email)) is not None:
+        email = f"{user_id}@users.invalid"
+    db.add(User(id=user_id, email=email))
+    try:
+        db.commit()
+    except IntegrityError:  # a parallel first sign-in created it a moment ago
+        db.rollback()
+        if not db.get(User, user_id):
+            raise
+
+
 @router.post("/auth/login", response_model=LoginOut)
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)) -> LoginOut:
     s = get_settings()
@@ -58,7 +81,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)) -> Log
         raise Unauthorized("Wrong ID or password")
     user_id = uuid.UUID(s.login_user_id)
     if not db.get(User, user_id):
-        raise Unauthorized("The sign-in account is not set up on this server")
+        _create_login_account(db, user_id, s.login_username)
     _failures.reset(key)
     token, expires = issue_session_token(user_id)
     return LoginOut(access_token=token, expires_at=expires.isoformat())
