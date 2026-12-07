@@ -8,8 +8,12 @@
 #
 # The image runs with ENVIRONMENT=production unless told otherwise, so a service that forgets
 # to set it still fails closed: no API docs, and AUTH_MODE=dev (the sign-in mock, and the
-# default when AUTH_MODE is unset) is refused at start. A local run with the dev sign-in must
-# say ENVIRONMENT=development explicitly:
+# default when AUTH_MODE is unset) is refused at start. Production also refuses
+# STORAGE_BACKEND=local, the default when STORAGE_BACKEND is unset, so the service MUST set
+# STORAGE_BACKEND=supabase with SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, or the first deploy
+# stops at start and never passes /health. Each start logs one "engageo starting: ..." line
+# with the mode in force. A local run with the dev sign-in must say ENVIRONMENT=development
+# (and STORAGE_BACKEND=local, the default) explicitly:
 #
 # Local build:  docker build --build-arg AUTH_MODE=dev -t engageo .
 # Local run:    docker run --rm -p 8000:8000 -e ENVIRONMENT=development -e AUTH_MODE=dev \
@@ -36,8 +40,11 @@ COPY frontend/ ./
 # the build log before any check could refuse it). It:
 # - fails the build if the Supabase "anon" key is anything but a publishable key or an anon
 #   JWT (every NEXT_PUBLIC_* value is readable by anyone who opens the site), if
-#   NEXT_PUBLIC_AUTH_MODE is set without AUTH_MODE, or if a NEXT_PUBLIC_* value and its backend
-#   twin are both set and differ. Best: set only AUTH_MODE / SUPABASE_URL / SUPABASE_ANON_KEY;
+#   NEXT_PUBLIC_AUTH_MODE is set without AUTH_MODE, or if one of exactly these pairs is both set
+#   and differs: NEXT_PUBLIC_AUTH_MODE / AUTH_MODE, NEXT_PUBLIC_SUPABASE_URL / SUPABASE_URL,
+#   NEXT_PUBLIC_SUPABASE_ANON_KEY / SUPABASE_ANON_KEY (no key is printed). NEXT_PUBLIC_APP_NAME
+#   and NEXT_PUBLIC_LOGO_URL are free overrides, never compared. Best: set only
+#   AUTH_MODE / SUPABASE_URL / SUPABASE_ANON_KEY;
 # - fills each NEXT_PUBLIC_* value from that backend twin, then runs `pnpm build` and checks
 #   that out/index.html exists.
 # The pages keep the values they were built with. After changing AUTH_MODE or SUPABASE_*, build

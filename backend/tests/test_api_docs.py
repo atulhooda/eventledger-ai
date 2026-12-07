@@ -3,7 +3,8 @@
 Swagger UI and ReDoc load third-party JavaScript from a CDN without an integrity check. With
 STATIC_DIR the web app shares the API's origin, where the sign-in token is stored, so those
 pages must not exist in production. Each case imports the app in a fresh process, because
-settings are read once at import. No database is needed.
+settings are read once at import. No database is needed. The last tests check the one line the
+app logs at start, which says which of these modes is in force.
 """
 
 import json
@@ -12,6 +13,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -40,22 +42,28 @@ def clean() -> Iterator[None]:
     yield
 
 
-def _run(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    """Imports the app with this env (on top of the test env minus every PRODUCTION name) and
-    prints the status and body start of each docs URL."""
-    code = (
-        "import json; from fastapi.testclient import TestClient; from app.main import app; "
-        "c = TestClient(app); "
-        f"print(json.dumps({{p: [c.get(p).status_code, c.get(p).text[:2000]] for p in {DOCS!r}}}))"
-    )
+# Prints the status and body start of each docs URL.
+DOCS_CODE = (
+    "import json; from fastapi.testclient import TestClient; from app.main import app; "
+    "c = TestClient(app); "
+    f"print(json.dumps({{p: [c.get(p).status_code, c.get(p).text[:2000]] for p in {DOCS!r}}}))"
+)
+
+
+def _run(env: dict[str, str], code: str = DOCS_CODE) -> subprocess.CompletedProcess[str]:
+    """Runs `code` (by default DOCS_CODE) in a fresh process with this env, on top of the test
+    env minus every PRODUCTION name, and never backend/.env."""
     base = {k: v for k, v in os.environ.items() if k not in PRODUCTION}
-    return subprocess.run(
-        [sys.executable, "-c", code],
-        cwd=BACKEND,
-        env={**base, "STATIC_DIR": "", **env},
-        capture_output=True,
-        text=True,
-    )
+    # An empty working directory, so a developer's backend/.env (read from the working directory)
+    # cannot add to or change the env under test; PYTHONPATH finds the app instead.
+    with tempfile.TemporaryDirectory() as empty:
+        return subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=empty,
+            env={**base, "PYTHONPATH": str(BACKEND), "STATIC_DIR": "", **env},
+            capture_output=True,
+            text=True,
+        )
 
 
 def _get(env: dict[str, str]) -> dict[str, tuple[int, str]]:
@@ -137,3 +145,35 @@ def test_a_local_run_of_the_image_can_still_ask_for_development() -> None:
         }
     )
     assert all(got[p][0] == 200 for p in DOCS), got
+
+
+# Starts and stops the app under uvicorn's default logging (what `uvicorn app.main:app` sets up).
+STARTUP_CODE = (
+    "import logging.config, uvicorn.config; "
+    "logging.config.dictConfig(uvicorn.config.LOGGING_CONFIG); "
+    "from fastapi.testclient import TestClient; from app.main import app\n"
+    "with TestClient(app): pass"
+)
+
+
+def test_the_start_line_shows_the_mode_without_secrets() -> None:
+    p = _run(PRODUCTION, STARTUP_CODE)
+    assert p.returncode == 0, p.stderr
+    line = "engageo starting: environment=production auth_mode=password api_docs=off web_app=off"
+    assert line in p.stderr, p.stderr
+    for name in ("LOGIN_PASSWORD", "AUTH_SECRET", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"):
+        assert PRODUCTION[name] not in p.stderr + p.stdout, name
+
+
+def test_the_start_line_shows_development_and_the_web_app(tmp_path: Path) -> None:
+    (tmp_path / "index.html").write_text("<html>home</html>")
+    env = {
+        "ENVIRONMENT": "development",
+        "AUTH_MODE": "dev",
+        "STORAGE_BACKEND": "local",
+        "STATIC_DIR": str(tmp_path),
+    }
+    p = _run(env, STARTUP_CODE)
+    assert p.returncode == 0, p.stderr
+    line = "engageo starting: environment=development auth_mode=dev api_docs=on web_app=on"
+    assert line in p.stderr, p.stderr
