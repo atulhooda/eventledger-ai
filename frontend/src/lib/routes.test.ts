@@ -1,7 +1,9 @@
-// Run with: node --test src/lib/routes.test.ts   (Node >= 22.6 strips TS types natively)
+// Run with: node --test src/lib/routes.test.ts   (Node >= 22.18 strips TS types by default)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appHref, clientHref, eventHref, eventIdOnPage, isUuid, vendorHref } from "./routes.ts";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, sep } from "node:path";
+import { appHref, clientHref, eventHref, eventIdOnPage, isUuid, recordIdParam, vendorHref } from "./routes.ts";
 
 const ID = "0f5a3a8e-2b8e-4c39-9a52-8f0d6c1f7e11";
 
@@ -80,4 +82,28 @@ test("eventIdOnPage is null on every other page", () => {
   for (const path of ["/", "/events", "/clients/view", "/vendors/view", `/clients/${ID}`, `/vendors/${ID}`, "/transactions", "/eventsview", `/x/events/${ID}`, null, undefined, ""]) {
     assert.equal(eventIdOnPage(path, q), null, String(path));
   }
+});
+
+test("recordIdParam returns a UUID from the query and null for anything else", () => {
+  assert.equal(recordIdParam(new URLSearchParams({ open: ID }), "open"), ID);
+  assert.equal(recordIdParam(new URLSearchParams({ id: ID, tab: "money" }), "id"), ID);
+  for (const v of ["", ".", "..", "../org/members/x", "a/b", "a#b", "%2e%2e", `${ID}/x`, `${ID} `, "view"]) {
+    assert.equal(recordIdParam(new URLSearchParams({ open: v }), "open"), null, v);
+  }
+  assert.equal(recordIdParam(new URLSearchParams({ id: ID }), "open"), null);
+  assert.equal(recordIdParam(null, "id"), null);
+});
+
+test("pages read ?id= and ?open= only through recordIdParam", () => {
+  // A raw searchParams.get("id") / get("open") would hand a crafted value to the API calls.
+  const src = join(import.meta.dirname, "..");
+  const hits = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .map((p) => p.split(sep).join("/"))
+    .filter((p) => /\.(ts|tsx)$/.test(p) && !/\.test\.tsx?$/.test(p) && p !== "lib/routes.ts")
+    .flatMap((p) =>
+      readFileSync(join(src, p), "utf8")
+        .split("\n")
+        .flatMap((line, i) => (/\.get\(\s*["'`](id|open)["'`]\s*\)/.test(line) ? [`${p}:${i + 1}: ${line.trim()}`] : [])),
+    );
+  assert.deepEqual(hits, [], `use recordIdParam from lib/routes.ts:\n${hits.join("\n")}`);
 });

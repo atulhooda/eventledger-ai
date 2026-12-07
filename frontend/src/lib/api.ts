@@ -173,11 +173,22 @@ async function getBlob(
 
 /**
  * Tag for every API path with a value in it: apiPath`/events/${id}`. Each value is
- * percent-encoded as one path segment, so an id taken from a link (?id=) can never point the
- * request (and the user's token) at another API path: "../org/members/x" stays one segment.
+ * percent-encoded, so "?" and "#" cannot start a query or fragment. That is not enough on its
+ * own: the server decodes %2F before it routes, and the browser resolves "." and ".." segments
+ * (even as %2E). So a value that is empty, "." or "..", or that contains "/" or "\", throws
+ * here and no request is sent. Every path parameter in the API is a UUID, so no real id is
+ * refused. The pages' isUuid checks on ids taken from a link (?id=, ?open=) are the main guard;
+ * this is the backstop for any id that reaches an API call without one.
  */
 export function apiPath(strings: TemplateStringsArray, ...values: string[]): string {
-  return strings.reduce((out, part, i) => out + part + (i < values.length ? encodeURIComponent(values[i]) : ""), "");
+  return strings.reduce((out, part, i) => out + part + (i < values.length ? pathSegment(values[i]) : ""), "");
+}
+
+function pathSegment(value: string): string {
+  if (value === "" || value === "." || value === ".." || /[/\\]/.test(value)) {
+    throw new ApiError(400, "invalid_id", "This link is not valid.");
+  }
+  return encodeURIComponent(value);
 }
 
 const get = <T,>(path: string, query?: Query) => request<T>("GET", path, { query });

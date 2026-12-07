@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo } from "react";
 import { api } from "@/lib/api";
-import { eventHref, isUuid } from "@/lib/routes";
+import { eventHref, recordIdParam } from "@/lib/routes";
 import { fmt } from "@/i18n/dict";
 import { formatCompact, formatDate } from "@/lib/format";
 import { useInvalidateFinancials } from "@/lib/queries";
@@ -27,8 +27,8 @@ export default function VendorDetailPage() {
 /** The vendor id comes from ?id= because the app is a static export (see lib/routes.ts). */
 function VendorFromQuery() {
   // Only a record id (a UUID) ever reaches the API; anything else is "could not load".
-  const id = useSearchParams().get("id");
-  return isUuid(id) ? <VendorDetail key={id} id={id} /> : <ErrorState error={null} />;
+  const id = recordIdParam(useSearchParams(), "id");
+  return id ? <VendorDetail key={id} id={id} /> : <ErrorState error={null} />;
 }
 
 function VendorDetail({ id }: { id: string }) {

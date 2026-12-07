@@ -36,6 +36,15 @@ export function isUuid(value: string | null | undefined): value is string {
 /** Only what the pages need from URLSearchParams / Next's ReadonlyURLSearchParams. */
 type QueryLike = { get(name: string): string | null };
 
+/**
+ * A record id read from the address (?id=, ?open=), which anyone can craft: the value when it
+ * is a UUID, otherwise null. Pages read ids from the query only through this.
+ */
+export function recordIdParam(searchParams: QueryLike | null | undefined, name: string): string | null {
+  const value = searchParams?.get(name) ?? null;
+  return isUuid(value) ? value : null;
+}
+
 const EVENT_VIEW = /^\/events\/view\/?$/;
 const LEGACY_EVENT = /^\/events\/([^/?#]+)(?:\/|$)/;
 
@@ -46,10 +55,7 @@ const LEGACY_EVENT = /^\/events\/([^/?#]+)(?:\/|$)/;
  */
 export function eventIdOnPage(pathname: string | null | undefined, searchParams: QueryLike | null | undefined): string | null {
   if (!pathname) return null;
-  if (EVENT_VIEW.test(pathname)) {
-    const id = searchParams?.get("id") ?? null;
-    return isUuid(id) ? id : null;
-  }
+  if (EVENT_VIEW.test(pathname)) return recordIdParam(searchParams, "id");
   const legacy = LEGACY_EVENT.exec(pathname)?.[1] ?? null;
   return isUuid(legacy) ? legacy : null;
 }
