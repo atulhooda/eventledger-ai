@@ -6,11 +6,16 @@
 //   (sb_publishable_...) or a JWT whose role is "anon". This is an allowlist: a secret key
 //   (sb_secret_...) or a service_role JWT, quoted, padded or otherwise disguised, never ships;
 // - NEXT_PUBLIC_AUTH_MODE is set without AUTH_MODE (the API reads only AUTH_MODE, and without
-//   it falls back to the dev sign-in mock), or the two are both set and differ;
-// - NEXT_PUBLIC_SUPABASE_URL and SUPABASE_URL are both set and differ;
+//   it falls back to the dev sign-in mock);
+// - one of these pairs is both set and differs: NEXT_PUBLIC_AUTH_MODE / AUTH_MODE,
+//   NEXT_PUBLIC_SUPABASE_URL / SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY / SUPABASE_ANON_KEY
+//   (each compared trimmed; the URLs also ignore a trailing "/");
 // - the sign-in mode the pages get is not dev, password or supabase, or is supabase without a
 //   Supabase URL and anon key.
-// The messages never print a key.
+// NEXT_PUBLIC_APP_NAME and NEXT_PUBLIC_LOGO_URL are never compared: they only change what the
+// pages show, and no backend setting has to match them.
+// The messages never print a key. Only a value that really is secret (sb_secret_..., or a JWT
+// whose role is service_role) gets the advice to rotate it.
 // Tests: node --test scripts/check-build-env.test.mjs
 
 const PUBLISHABLE_KEY = /^sb_publishable_[A-Za-z0-9_-]+$/;
@@ -21,12 +26,49 @@ const AUTH_MODES = ["dev", "password", "supabase"];
 function jwtRole(value) {
   const parts = value.split(".");
   if (parts.length !== 3 || !parts.every((p) => BASE64URL.test(p))) return null;
+  return payloadRole(parts[1]);
+}
+
+/** The string role in a base64url (or base64) JSON payload, or null. */
+function payloadRole(part) {
   try {
-    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    const payload = JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
     return payload && typeof payload === "object" && typeof payload.role === "string" ? payload.role : null;
   } catch {
     return null;
   }
+}
+
+// Spaces, line breaks, zero-width characters and the byte-order mark.
+const INVISIBLE = /[\s\u200B-\u200D\u2060\uFEFF]/g;
+const LOOSE_PART = /^[A-Za-z0-9_+/-]+={0,2}$/;
+
+/**
+ * What a refused anon-key value most likely is, for the message only (never for accepting it):
+ * "secret" (sb_secret_..., or a JWT whose role is service_role, signed or not), "anon" (the anon
+ * JWT pasted with something extra: quotes, a "Bearer " prefix, a trailing dot, spaces, or
+ * without its signature), "user" (a signed-in user's token, role "authenticated"), or null.
+ * The JWT is read loosely: a prefix and wrapping are dropped, base64 padding is allowed and the
+ * signature may be empty or missing.
+ */
+export function refusedKeyKind(value) {
+  const bare = value.replace(INVISIBLE, "");
+  if (/sb_secret_|service_role/i.test(bare)) return "secret";
+  const token = value
+    .trim()
+    .replace(/^bearer\s+/i, "")
+    .replace(INVISIBLE, "")
+    .replace(/^["'`]+|["'`]+$/g, "")
+    .replace(/\.+$/, "");
+  const parts = token.split(".");
+  let role = null;
+  if ((parts.length === 2 || parts.length === 3) && LOOSE_PART.test(parts[0]) && LOOSE_PART.test(parts[1])) {
+    role = payloadRole(parts[1]);
+  }
+  if (role === "service_role") return "secret";
+  if (role === "anon") return "anon";
+  if (role === "authenticated") return "user";
+  return null;
 }
 
 /** True when this value may ship to every browser as the Supabase anon key. */
@@ -46,11 +88,15 @@ export function buildEnvProblems(env) {
   for (const name of ["SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY"]) {
     const key = env[name];
     if (!set(key) || isPublicAnonKey(key)) continue;
-    const secret = /sb_secret_|service_role/i.test(key) || jwtRole(key.trim().replace(/^["']|["'.]$/g, "")) !== null;
+    const refused = `${name} is not a Supabase publishable key (sb_publishable_...) or anon JWT, so it is refused`;
+    const message = {
+      secret: `${name} looks like a Supabase secret or service_role key. Rotate that key in Supabase now (it gives admin access to your project), then set ${name} to the publishable key (sb_publishable_...) or the anon key.`,
+      anon: `${refused}: it looks like the anon key with something extra (quotes, a prefix, spaces or a trailing dot) or a part missing. Paste it exactly as Supabase shows it. No rotation is needed: the anon key is public.`,
+      user: `${refused}: it looks like a signed-in user's token (role "authenticated"), not a project key. Paste the publishable key or the anon key exactly as Supabase shows it. No rotation is needed.`,
+    }[refusedKeyKind(key)];
     problems.push(
-      secret
-        ? `${name} looks like a Supabase secret or service_role key. Rotate that key in Supabase now (it gives admin access to your project), then set ${name} to the publishable key (sb_publishable_...) or the anon key.`
-        : `${name} is not a Supabase publishable key (sb_publishable_...) or anon JWT, so it is refused: this value ships to every browser. Paste the key exactly, without quotes. If it was a secret or service_role key, rotate that key in Supabase now.`,
+      message ??
+        `${refused}: this value ships to every browser. Paste the key exactly, without quotes. If it was a secret or service_role key, rotate that key in Supabase now.`,
     );
   }
   if (set(env.NEXT_PUBLIC_AUTH_MODE) && !set(env.AUTH_MODE)) {
@@ -65,6 +111,16 @@ export function buildEnvProblems(env) {
   if (set(env.NEXT_PUBLIC_SUPABASE_URL) && set(env.SUPABASE_URL) && !sameUrl(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_URL)) {
     problems.push(
       `NEXT_PUBLIC_SUPABASE_URL (${env.NEXT_PUBLIC_SUPABASE_URL}) differs from SUPABASE_URL (${env.SUPABASE_URL}). Set only SUPABASE_URL; the pages follow it.`,
+    );
+  }
+  if (
+    set(env.NEXT_PUBLIC_SUPABASE_ANON_KEY) &&
+    set(env.SUPABASE_ANON_KEY) &&
+    env.NEXT_PUBLIC_SUPABASE_ANON_KEY.trim() !== env.SUPABASE_ANON_KEY.trim()
+  ) {
+    // Never print either key: one of them may be the stale or wrong one.
+    problems.push(
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY differs from SUPABASE_ANON_KEY. Set only SUPABASE_ANON_KEY (remove NEXT_PUBLIC_SUPABASE_ANON_KEY); the pages follow it.",
     );
   }
   return problems;

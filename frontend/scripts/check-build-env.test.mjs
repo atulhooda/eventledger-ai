@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildEnvProblems, buildPlan, isPublicAnonKey } from "./check-build-env.mjs";
+import { buildEnvProblems, buildPlan, isPublicAnonKey, refusedKeyKind } from "./check-build-env.mjs";
 
 const BUILD_EXPORT = fileURLToPath(new URL("./build-export.mjs", import.meta.url));
 
@@ -18,6 +18,9 @@ function jwt(payload, encoding = "base64url") {
 
 const ANON = jwt({ iss: "supabase", ref: "abcd", role: "anon" });
 const SERVICE = jwt({ iss: "supabase", ref: "abcd", role: "service_role" });
+const USER = jwt({ iss: "supabase", sub: "u1", role: "authenticated" });
+/** The same token without its signature: "header.payload." and "header.payload". */
+const unsigned = (token) => [`${token.split(".").slice(0, 2).join(".")}.`, token.split(".").slice(0, 2).join(".")];
 const SUPA = { AUTH_MODE: "supabase", SUPABASE_URL: "https://x.supabase.co" };
 
 test("a normal build passes", () => {
@@ -68,15 +71,59 @@ test("a secret or service_role key as the anon key fails, however it is pasted",
     `Bearer ${SERVICE}`,
     padded,
     `${SERVICE.split(".")[0]}.\n${SERVICE.split(".")[1]}.c2ln`,
+    ...unsigned(SERVICE),
+    ...unsigned(SERVICE).map((k) => `"${k}"`),
+    "sb_se\u200bcret_abc123",
   ];
   for (const name of ["SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY"]) {
     for (const key of disguised) {
       const got = buildEnvProblems({ ...SUPA, [name]: key });
       assert.equal(got.length, 1, `${name}=${JSON.stringify(key)}`);
       assert.match(got[0], new RegExp(`^${name} `));
-      assert.match(got[0], /rotate that key in Supabase/i, JSON.stringify(key));
+      assert.match(got[0], /looks like a Supabase secret or service_role key\. Rotate that key in Supabase now/, JSON.stringify(key));
       assert.ok(!got[0].includes(key.trim()), "the message must not print the key");
     }
+  }
+});
+
+test("a refused value that is not secret is never called secret, and needs no rotation", () => {
+  const anonLike = [
+    `"${ANON}"`,
+    `'${ANON}'`,
+    `\`${ANON}\``,
+    `${ANON}.`,
+    `"${ANON}."`,
+    `Bearer ${ANON}`,
+    `${ANON.split(".")[0]}.\n${ANON.split(".")[1]}.c2ln`,
+    `${ANON.slice(0, 20)} ${ANON.slice(20)}`,
+    "\u200b" + ANON,
+    ...unsigned(ANON),
+  ];
+  const userLike = [USER, `"${USER}"`, `${USER}.`, `Bearer ${USER}`, ...unsigned(USER)];
+  const cases = [...anonLike.map((k) => [k, "anon", /looks like the anon key/]), ...userLike.map((k) => [k, "user", /signed-in user's token/])];
+  for (const name of ["SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY"]) {
+    for (const [key, kind, says] of cases) {
+      assert.equal(isPublicAnonKey(key), false, JSON.stringify(key));
+      assert.equal(refusedKeyKind(key), kind, JSON.stringify(key));
+      const got = buildEnvProblems({ ...SUPA, [name]: key });
+      assert.equal(got.length, 1, `${name}=${JSON.stringify(key)}`);
+      assert.match(got[0], new RegExp(`^${name} is not a Supabase publishable key`));
+      assert.match(got[0], says, JSON.stringify(key));
+      assert.match(got[0], /No rotation is needed/, JSON.stringify(key));
+      assert.doesNotMatch(got[0], /looks like a Supabase secret|rotate/i, JSON.stringify(key));
+      assert.ok(!got[0].includes(key.trim()) && !got[0].includes(ANON.split(".")[1]), "the message must not print the key");
+    }
+  }
+});
+
+test("a refused value the guard cannot read keeps the cautious advice", () => {
+  for (const key of ["hello", "a.b.c", jwt({ role: "supabase_admin" }), jwt({ roles: "anon" }), "sb_publishable_abc def"]) {
+    assert.equal(refusedKeyKind(key), null, key);
+    const got = buildEnvProblems({ ...SUPA, SUPABASE_ANON_KEY: key });
+    assert.equal(got.length, 1, key);
+    assert.match(got[0], /^SUPABASE_ANON_KEY is not a Supabase publishable key/);
+    assert.match(got[0], /If it was a secret or service_role key, rotate that key in Supabase now\./);
+    assert.doesNotMatch(got[0], /No rotation is needed|looks like a Supabase secret/);
   }
 });
 
@@ -99,6 +146,32 @@ test("the page and API Supabase projects must agree when both are set", () => {
   assert.equal(buildEnvProblems({ SUPABASE_URL: a, NEXT_PUBLIC_SUPABASE_URL: "https://bbbb.supabase.co" }).length, 1);
   assert.deepEqual(buildEnvProblems({ SUPABASE_URL: a, NEXT_PUBLIC_SUPABASE_URL: `${a}/` }), []);
   assert.deepEqual(buildEnvProblems({ NEXT_PUBLIC_SUPABASE_URL: a }), []);
+});
+
+test("the page and API anon keys must agree when both are set, without printing either", () => {
+  const other = jwt({ iss: "supabase", ref: "bbbb", role: "anon" });
+  for (const [a, b] of [
+    [ANON, other],
+    [ANON, "sb_publishable_abc123"],
+    ["sb_publishable_abc123", "sb_publishable_abc124"],
+  ]) {
+    const got = buildEnvProblems({ ...SUPA, SUPABASE_ANON_KEY: a, NEXT_PUBLIC_SUPABASE_ANON_KEY: b });
+    assert.equal(got.length, 1, JSON.stringify([a, b]));
+    assert.match(got[0], /^NEXT_PUBLIC_SUPABASE_ANON_KEY differs from SUPABASE_ANON_KEY\. Set only SUPABASE_ANON_KEY/);
+    for (const key of [a, b]) {
+      assert.ok(!got[0].includes(key) && !got[0].includes(key.slice(-12)), "the message must not print a key");
+    }
+    assert.match(buildPlan({ ...SUPA, SUPABASE_ANON_KEY: a, NEXT_PUBLIC_SUPABASE_ANON_KEY: b }).problems[0], /differs from SUPABASE_ANON_KEY/);
+  }
+  assert.deepEqual(buildEnvProblems({ ...SUPA, SUPABASE_ANON_KEY: ANON, NEXT_PUBLIC_SUPABASE_ANON_KEY: ` ${ANON}\n` }), []);
+  assert.deepEqual(buildEnvProblems({ ...SUPA, NEXT_PUBLIC_SUPABASE_ANON_KEY: ANON }), []);
+  assert.deepEqual(buildEnvProblems({ ...SUPA, SUPABASE_ANON_KEY: ANON, NEXT_PUBLIC_SUPABASE_ANON_KEY: "" }), []);
+});
+
+test("the app name and logo are free overrides: they are never compared", () => {
+  const env = { AUTH_MODE: "password", APP_NAME: "Real", NEXT_PUBLIC_APP_NAME: "Shown", NEXT_PUBLIC_LOGO_URL: "/logo.svg" };
+  assert.deepEqual(buildEnvProblems(env), []);
+  assert.equal(buildPlan(env).values.NEXT_PUBLIC_APP_NAME, "Shown");
 });
 
 test("buildPlan fills each NEXT_PUBLIC_* value from its backend twin", () => {

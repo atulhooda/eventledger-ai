@@ -109,6 +109,8 @@ export function rawApiPaths(source: string): string[] {
     ...body.matchAll(/["'`]\/[^"'`\n]*["'`]\s*(?:\+|\.concat\()/g),
     // A value concatenated onto a path ending in "/": base + "/" + id, or prefix + "/x/" + id.
     ...body.matchAll(/\+\s*["'`][^"'`\n]*\/["'`]\s*\+/g),
+    // An array of path parts joined together: ["/events/tasks", id].join("/").
+    ...body.matchAll(/\[\s*["'`]\/[^\]\n]*\]\s*\.join\(/g),
   ].map((m) => m[0]);
 }
 
@@ -125,6 +127,8 @@ test("the source check catches paths built without apiPath", () => {
     "patchTask: (id, b) => patch<Task>('/events/tasks/' + id, b),",
     'patchTask: (id, b) => patch<Task>("/events/tasks/".concat(id), b),',
     'patchTask: (id, b) => patch<Task>(base + "/" + id, b),',
+    'deleteTask: (id) => del(["/events/tasks", id].join("/")),',
+    "deleteTask: (id) => del([ '/events/tasks', id ].join('/')),",
   ]) {
     assert.ok(rawApiPaths(`export const api = {\n  ${bad}\n};`).length >= 1, bad);
   }
