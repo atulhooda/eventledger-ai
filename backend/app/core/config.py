@@ -1,3 +1,4 @@
+import ipaddress
 import uuid
 from functools import lru_cache
 from typing import Literal
@@ -66,6 +67,14 @@ class Settings(BaseSettings):
     voice_retention_days: int = 0
     ai_conversation_retention_days: int = 90
     rate_limit_per_minute: int = 120
+    # Requests that carry an Authorization header are limited per token (above) and also share
+    # this per-client-IP ceiling, so a stream of made-up tokens from one address is still capped.
+    rate_limit_per_ip_per_minute: int = 600
+    # How the client IP used by the rate limits and the login lockout is found (never used to
+    # authorize anything). auto = railway when Railway's own variables are present, else direct.
+    client_ip_source: Literal["auto", "direct", "railway"] = "auto"
+    # Comma-separated CIDRs that replace the built-in list of Cloudflare's published ranges.
+    cloudflare_ip_ranges: str = ""
 
     # The exported web app (frontend/out). When set, this process also serves it, on the same
     # origin as the API. Empty = API only, as before (local dev runs `pnpm dev` separately).
@@ -81,6 +90,23 @@ class Settings(BaseSettings):
             if v.startswith(prefix):
                 return "postgresql+psycopg://" + v[len(prefix) :]
         return v
+
+    @field_validator("cloudflare_ip_ranges")
+    @classmethod
+    def _cidrs(cls, v: str) -> str:
+        if not v.strip():
+            return ""
+        parts = [p.strip() for p in v.split(",") if p.strip()]
+        if not parts:
+            raise ValueError("CLOUDFLARE_IP_RANGES lists no ranges; leave it empty for the default")
+        for p in parts:
+            try:
+                ipaddress.ip_network(p, strict=False)
+            except ValueError as e:
+                raise ValueError(
+                    f"CLOUDFLARE_IP_RANGES has an entry that is not a CIDR range: {p!r}"
+                ) from e
+        return ",".join(parts)
 
     @model_validator(mode="after")
     def _no_dev_auth_in_prod(self) -> "Settings":

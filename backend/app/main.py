@@ -1,6 +1,5 @@
+import hashlib
 import logging
-import time
-from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -13,9 +12,11 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.api import ai, auth, events, masters, org, reports, transactions
+from app.core.client_ip import client_ip
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.errors import AppError
+from app.core.ratelimit import SlidingWindow
 from app.frontend import serve_frontend
 
 log = logging.getLogger("engageo")
@@ -59,33 +60,43 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "X-Org-Id", "Idempotency-Key"],
 )
 
-# Simple per-client sliding-window rate limit. In-process: fine for a single Railway
-# instance; swap for Redis if the API is scaled horizontally.
-_hits: dict[str, deque[float]] = defaultdict(deque)
+# Per-minute sliding-window limits on /api, keyed on the client IP (app.core.client_ip):
+# - no Authorization header: one bucket per client IP ("anon:<ip>"), RATE_LIMIT_PER_MINUTE;
+# - with one: a bucket per token ("tok:<sha256>", the raw token is never kept), same limit,
+#   plus a shared ceiling per client IP ("ip:<ip>", RATE_LIMIT_PER_IP_PER_MINUTE), so made-up
+#   tokens from one address cannot each get a fresh bucket.
+# In-process: fine for a single Railway instance; swap for Redis if the API is scaled out.
+_hits = SlidingWindow(60)
+
+
+def _rate_limit_checks(request: Request) -> list[tuple[str, int]]:
+    ip = client_ip(request)
+    auth_header = request.headers.get("authorization")
+    if not auth_header:
+        return [(f"anon:{ip}", settings.rate_limit_per_minute)]
+    digest = hashlib.sha256(auth_header.encode()).hexdigest()
+    return [
+        (f"tok:{digest}", settings.rate_limit_per_minute),
+        (f"ip:{ip}", settings.rate_limit_per_ip_per_minute),
+    ]
 
 
 @app.middleware("http")
 async def rate_limit(request: Request, call_next: Any) -> Any:
-    limit = settings.rate_limit_per_minute
-    if limit > 0 and request.url.path.startswith("/api/"):
-        key = request.headers.get("authorization") or (
-            request.client.host if request.client else "anon"
+    if (
+        settings.rate_limit_per_minute > 0
+        and request.url.path.startswith("/api/")
+        and not _hits.allow(_rate_limit_checks(request))
+    ):
+        return JSONResponse(
+            status_code=429,
+            content={
+                "error": {
+                    "code": "rate_limited",
+                    "message": "Too many requests. Please slow down.",
+                }
+            },
         )
-        now = time.monotonic()
-        q = _hits[key]
-        while q and now - q[0] > 60:
-            q.popleft()
-        if len(q) >= limit:
-            return JSONResponse(
-                status_code=429,
-                content={
-                    "error": {
-                        "code": "rate_limited",
-                        "message": "Too many requests. Please slow down.",
-                    }
-                },
-            )
-        q.append(now)
     return await call_next(request)
 
 
