@@ -8,6 +8,8 @@ settings are read once at import. No database is needed.
 
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -38,23 +40,44 @@ def clean() -> Iterator[None]:
     yield
 
 
-def _get(env: dict[str, str]) -> dict[str, tuple[int, str]]:
-    """Status and body start of each docs URL, from an app imported with exactly this env."""
+def _run(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Imports the app with this env (on top of the test env minus every PRODUCTION name) and
+    prints the status and body start of each docs URL."""
     code = (
         "import json; from fastapi.testclient import TestClient; from app.main import app; "
         "c = TestClient(app); "
         f"print(json.dumps({{p: [c.get(p).status_code, c.get(p).text[:2000]] for p in {DOCS!r}}}))"
     )
     base = {k: v for k, v in os.environ.items() if k not in PRODUCTION}
-    p = subprocess.run(
+    return subprocess.run(
         [sys.executable, "-c", code],
         cwd=BACKEND,
         env={**base, "STATIC_DIR": "", **env},
         capture_output=True,
         text=True,
     )
+
+
+def _get(env: dict[str, str]) -> dict[str, tuple[int, str]]:
+    """Status and body start of each docs URL, from an app imported with exactly this env."""
+    p = _run(env)
     assert p.returncode == 0, p.stderr
     return {k: (v[0], v[1]) for k, v in json.loads(p.stdout.strip().splitlines()[-1]).items()}
+
+
+def _image_env() -> dict[str, str]:
+    """The ENV the root Dockerfile's final (runtime) stage sets, minus PATH and STATIC_DIR
+    (paths inside the image)."""
+    dockerfile = (BACKEND.parent / "Dockerfile").read_text()
+    runtime = re.split(r"(?m)^FROM\s", dockerfile)[-1]
+    joined = re.sub(r"\\\n", " ", runtime)
+    env: dict[str, str] = {}
+    for line in joined.splitlines():
+        if line.startswith("ENV "):
+            for item in shlex.split(line[4:]):
+                name, _, value = item.partition("=")
+                env[name] = value
+    return {k: v for k, v in env.items() if k not in ("PATH", "STATIC_DIR")}
 
 
 def test_docs_are_off_in_production() -> None:
@@ -82,3 +105,35 @@ def test_docs_stay_off_in_production_with_the_web_app(tmp_path: Path) -> None:
         assert status == 404, (path, got[path])
         assert "swagger" not in body.lower() and "redoc" not in body.lower()
         assert '"openapi"' not in body
+
+
+def test_the_image_fails_closed_without_environment() -> None:
+    """A service that sets no ENVIRONMENT and no AUTH_MODE must not start with the dev sign-in
+    mock, and one that sets only its sign-in must not serve the docs."""
+    image = _image_env()
+    assert image.get("ENVIRONMENT") == "production", image
+
+    # Nothing set by the service: AUTH_MODE defaults to dev, which production refuses.
+    p = _run(
+        {**image, "STORAGE_BACKEND": "supabase", "SUPABASE_URL": "https://example.supabase.co"}
+    )
+    assert p.returncode != 0
+    assert "AUTH_MODE=dev is a development mock" in p.stderr
+
+    # Only the sign-in set (no ENVIRONMENT): the docs stay off.
+    signed_in = {k: v for k, v in PRODUCTION.items() if k != "ENVIRONMENT"}
+    got = _get({**signed_in, **image})
+    for path in DOCS:
+        assert got[path][0] == 404, (path, got[path])
+
+
+def test_a_local_run_of_the_image_can_still_ask_for_development() -> None:
+    got = _get(
+        {
+            **_image_env(),
+            "ENVIRONMENT": "development",
+            "AUTH_MODE": "dev",
+            "STORAGE_BACKEND": "local",
+        }
+    )
+    assert all(got[p][0] == 200 for p in DOCS), got
