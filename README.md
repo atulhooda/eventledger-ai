@@ -15,7 +15,7 @@ See **PLAN.md** for the roadmap, posting rules and progress checklist.
 
 ## Run locally
 
-Prerequisites: Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node 22+ with pnpm, and PostgreSQL 16.
+Prerequisites: Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node 22.18+ with pnpm, and PostgreSQL 16.
 
 ```bash
 # 1. Databases (this machine's Homebrew PG runs on port 5433)
@@ -46,7 +46,7 @@ cd backend  && uv run pytest && uv run ruff check . && uv run mypy app
 cd frontend && pnpm test && pnpm typecheck && pnpm lint && pnpm build
 ```
 
-`pnpm test` needs **Node 22** or newer: the tests are TypeScript run by `node --test` directly, which Node 20 cannot do (`ERR_UNKNOWN_FILE_EXTENSION ".ts"`).
+`pnpm test` needs **Node 22.18 or newer**: the tests are TypeScript run by `node --test` directly, which relies on Node stripping the types by default (from 22.18). Node 20 fails with `ERR_UNKNOWN_FILE_EXTENSION ".ts"`, and so does Node 22 before 22.18 unless you pass `--experimental-strip-types`.
 
 ### Run as one server locally
 
@@ -68,6 +68,7 @@ One Docker image (the root `Dockerfile`) serves the API and the web app from the
 - **No Next.js server:** rewrites, middleware, route handlers and image optimisation are not available, and `next start` does not run the export.
 - **Everything in `frontend/public/`** is public at the site root. Dotfiles are refused, except `.well-known`.
 - **API docs** (`/docs`, `/redoc`, `/openapi.json`) are off when `ENVIRONMENT=production`.
+- **The image fails closed:** it sets `ENVIRONMENT=production` itself, so a service that forgets the variable gets no API docs, and the dev sign-in mock (also what an unset `AUTH_MODE` means) is refused at start. Only a local run overrides it (see "Local image" below).
 
 ### Railway service settings
 
@@ -85,14 +86,41 @@ Railway reads **no `railway.json`** for this service: config-as-code is deprecat
 
 **Build-time variables.** Railway hands service variables to the build. The Dockerfile reads these (`NEXT_PUBLIC_*` values are written into the browser JavaScript, so they are public by design):
 
-- `AUTH_MODE` (`supabase` or `password`), and with `supabase` also `SUPABASE_URL` and `SUPABASE_ANON_KEY`. The pages follow these, so do not also set `NEXT_PUBLIC_AUTH_MODE` or `NEXT_PUBLIC_SUPABASE_*`. If both are set and differ, the build fails.
+- `AUTH_MODE` (`supabase` or `password`), and with `supabase` also `SUPABASE_URL` and `SUPABASE_ANON_KEY`. The pages follow these, so do not also set `NEXT_PUBLIC_AUTH_MODE` or `NEXT_PUBLIC_SUPABASE_*`. If both are set and differ, the build fails. It also fails if `NEXT_PUBLIC_AUTH_MODE` is set without `AUTH_MODE`: the API reads only `AUTH_MODE`.
 - `NEXT_PUBLIC_APP_NAME` and `NEXT_PUBLIC_LOGO_URL`: set them explicitly to the name and logo users should see.
 - **Never** set `NEXT_PUBLIC_API_URL` (the pages must call their own address) or `STATIC_DIR` (the image sets it).
-- The build fails if `SUPABASE_ANON_KEY` is really a secret key (`sb_secret_...`) or a `service_role` key.
+- `SUPABASE_ANON_KEY` must be the publishable key (`sb_publishable_...`) or the legacy `anon` JWT, pasted without quotes. Anything else fails the build, without printing the value. If the build says it looks like a secret or `service_role` key, **rotate that key in Supabase**: it was set where it could reach the browser bundle.
 
-**Runtime variables.** `ENVIRONMENT=production`, `DATABASE_URL`, `AUTH_MODE` and its settings (`SUPABASE_URL`, `SUPABASE_JWT_SECRET` for a legacy HS256 project; or `LOGIN_USERNAME`, `LOGIN_PASSWORD`, `LOGIN_USER_ID`, `AUTH_SECRET`), `STORAGE_BACKEND=supabase` with `SUPABASE_SERVICE_ROLE_KEY`, and the AI keys. Secrets are runtime variables only, never build arguments. `CORS_ORIGINS` is not needed for the web app, which is on the same origin.
+**Runtime variables.** `ENVIRONMENT=production` (the image's default; setting it on the service as well does no harm), `DATABASE_URL`, `AUTH_MODE` and its settings (`SUPABASE_URL`, `SUPABASE_JWT_SECRET` for a legacy HS256 project; or `LOGIN_USERNAME`, `LOGIN_PASSWORD`, `LOGIN_USER_ID`, `AUTH_SECRET`), `STORAGE_BACKEND=supabase` with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (needed in **every** `AUTH_MODE`, `password` included: without them the service starts, but storing or opening a receipt fails), and the AI keys. Secrets are runtime variables only, never build arguments. `CORS_ORIGINS` is not needed for the web app, which is on the same origin.
 
-<!-- CLOUDFLARE-SECTION -->
+### Behind a Cloudflare custom domain
+
+The service sits behind a **proxied** Cloudflare hostname (`app.example.com` below). It must be the apex or a first-level subdomain: deeper names cannot be proxied without Cloudflare's Advanced Certificate Manager.
+
+**Set up, in this order**
+
+1. **Supabase** (only with `AUTH_MODE=supabase`), before anyone signs in on the new address: Authentication → URL Configuration. Site URL `https://app.example.com`. Redirect URLs: `https://app.example.com` (the sign-in link returns to the site's origin) and `https://app.example.com/**`. Keep the old entries until the move is finished.
+2. **Railway** → service → Settings → Networking → **+ Custom Domain**. Railway shows a `CNAME` target (`xxxx.up.railway.app`) and a `TXT` ownership record. Both are required: without the `TXT` the domain answers 404.
+3. **Cloudflare DNS:** add the `TXT` record exactly as shown, then `CNAME app → xxxx.up.railway.app`, **Proxied** (orange cloud). For the apex use `@`; Cloudflare flattens it. No `A`/`AAAA` record may remain for the name.
+4. **Cloudflare SSL/TLS mode: Full**, as Railway's docs require. Not *Flexible*: Railway redirects HTTP to HTTPS, so it loops. Not *Full (strict)*: it fails with 526 while Railway serves its `*.up.railway.app` certificate during issuance or renewal. If the zone needs another mode elsewhere, use a Configuration Rule for this hostname.
+5. **Always Use HTTPS** on. Zone-level **HSTS off**: the app already sends `Strict-Transport-Security: max-age=31536000` on its pages, for this host only.
+6. Wait for Railway's green check. If it stays on "Validating challenges", set the record to DNS only until the check is green, then proxy it again. Don't delete and re-add the domain (Let's Encrypt allows 5 duplicate certificates a week). Because browsers remember HSTS for a year, only ever switch to DNS only while Railway's own certificate is valid.
+7. **Railway variables:** `CORS_ORIGINS=https://app.example.com` (the web app is same-origin; this drops the old origins). Leave Railway's own CDN off. Never set `FORWARDED_ALLOW_IPS='*'`: uvicorn would then believe the first `X-Forwarded-For` entry, which any client can write (Cloudflare appends to that header, it does not replace it).
+
+**Cloudflare features to keep off for this host**
+
+- **Rocket Loader** (defers and rewrites the app's scripts) and **Email Address Obfuscation** (on by default; rewrites HTML). A Configuration Rule can turn either off for this hostname only.
+- **Bot Fight Mode:** it covers the whole zone, rules cannot skip it, and it may challenge the app's `/api` calls.
+- **Auto Minify** is deprecated; on an older zone, check that it is off.
+- **No *Cache Everything* or Edge TTL rule** for this host. The defaults are right: `/_next/static/*` (hashed names, `immutable`) is cached; pages (`no-cache`) and API JSON are not.
+
+**Known limits**
+
+- **125 s:** Cloudflare returns error 524 when the origin sends no response within 125 s (only Enterprise can change this). AI turns are answered in one response. A normal turn takes seconds, but when Gemini or Sarvam are timing out, retries allow about 92 s per upstream call and a turn makes several, so a bad turn can pass 125 s. The server still finishes it; the user sees an error.
+- **Login lockout** (`AUTH_MODE=password`): the failed-login lockout keys on the first `X-Forwarded-For` entry, which the client controls behind Cloudflare. Until a follow-up PR keys it on the real client IP, add a Cloudflare WAF **rate limiting rule**: URI path equals `/api/v1/auth/login`, counted per IP (e.g. 5 requests per 10 s), action Block.
+- **Uploads:** Cloudflare Free and Pro accept requests up to 100 MB, above the app's 15 MB receipt limit.
+
+**Check after the switch:** `curl -sI https://app.example.com/` gives 200 with `server: cloudflare` and `strict-transport-security`; `/health` gives 200; `/docs` gives 404; `http://` gives a 301 to `https://`; a `/_next/static/...js` URL fetched twice shows `cf-cache-status: HIT`.
 
 ### Other notes
 
@@ -102,4 +130,4 @@ Railway reads **no `railway.json`** for this service: config-as-code is deprecat
 - **Demo data:** the demo business lives in its own organisation flagged `is_demo`. The seed script refuses to run in production.
 - **Branding:** to swap in the official logo, put the file at `frontend/public/engageo-logo.svg` and set `NEXT_PUBLIC_LOGO_URL=/engageo-logo.svg`.
 - **Build time:** every deploy rebuilds the web app (about 1–2 minutes) and needs npm and Google Fonts reachable.
-- **Local image:** `docker build --build-arg AUTH_MODE=dev -t engageo .`; the top of the `Dockerfile` shows how to run it.
+- **Local image:** `docker build --build-arg AUTH_MODE=dev -t engageo .`, then run it with `-e ENVIRONMENT=development -e AUTH_MODE=dev` (the image defaults to production, which refuses the dev sign-in); the top of the `Dockerfile` has the full command.
