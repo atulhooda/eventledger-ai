@@ -159,10 +159,20 @@ STARTUP_CODE = (
 def test_the_start_line_shows_the_mode_without_secrets() -> None:
     p = _run(PRODUCTION, STARTUP_CODE)
     assert p.returncode == 0, p.stderr
-    line = "engageo starting: environment=production auth_mode=password api_docs=off web_app=off"
+    line = (
+        "engageo starting: environment=production auth_mode=password api_docs=off web_app=off"
+        " client_ip=direct"
+    )
     assert line in p.stderr, p.stderr
     for name in ("LOGIN_PASSWORD", "AUTH_SECRET", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"):
         assert PRODUCTION[name] not in p.stderr + p.stdout, name
+
+
+def test_the_start_line_shows_the_client_ip_source_on_railway() -> None:
+    env = {**PRODUCTION, "RAILWAY_SERVICE_ID": "svc-1"}
+    p = _run(env, STARTUP_CODE)
+    assert p.returncode == 0, p.stderr
+    assert "web_app=off client_ip=railway\n" in p.stderr, p.stderr
 
 
 def test_the_start_line_shows_development_and_the_web_app(tmp_path: Path) -> None:
