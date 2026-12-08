@@ -65,7 +65,9 @@ def _create_login_account(db: Session, user_id: uuid.UUID, username: str) -> Non
 
 
 @router.post("/auth/login", response_model=LoginOut)
-def login(body: LoginIn, request: Request, db: Session = Depends(get_db)) -> LoginOut:
+def login(
+    body: LoginIn, request: Request, db: Session = Depends(get_db, scope="function")
+) -> LoginOut:
     s = get_settings()
     if s.auth_mode != "password":
         raise NotFound("Password sign-in is not enabled")

@@ -43,7 +43,12 @@ def session_factory() -> sessionmaker[Session]:
 
 
 def get_db() -> Iterator[Session]:
-    """One DB transaction per request: commit on success, roll back on any error."""
+    """One DB transaction per request: commit on success, roll back on any error.
+
+    Inject it with ``Depends(get_db, scope="function")``: that runs the commit before the
+    response is sent, so a client never gets a success for a write that later failed to
+    commit, and a follow-up request always sees the write.
+    """
     db = session_factory()()
     try:
         yield db

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
@@ -13,8 +13,7 @@ import { useEntry } from "@/components/forms/EntryProvider";
 import { Badge, Button, Dialog, Field, Input, Label, Skeleton, useToast } from "@/components/ui";
 import { direction, kindLabel, txnTitle } from "./TxnRow";
 import { openDocument } from "@/components/assistant/ReceiptScan";
-import { useAiT } from "@/i18n/ai";
-import { FileText } from "lucide-react";
+import { FileText, Paperclip, X } from "lucide-react";
 
 export function TxnDetail({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { advanced, orgId, t: tr } = useSession();
@@ -35,7 +34,24 @@ export function TxnDetail({ id, onClose }: { id: string | null; onClose: () => v
     queryFn: () => api.ai.documentsForTxn(id!),
     enabled: !!id,
   });
-  const aiT = useAiT();
+  const qc = useQueryClient();
+  const refreshDocs = () => qc.invalidateQueries({ queryKey: ["transactions", orgId, "documents", id] });
+  const attach = useMutation({
+    mutationFn: (f: File) => api.attachToTxn(id!, f),
+    onSuccess: async () => {
+      await refreshDocs();
+      toast(tr("att.added"));
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : tr("common.couldNotSave"), "neg"),
+  });
+  const detach = useMutation({
+    mutationFn: (docId: string) => api.detachFromTxn(id!, docId),
+    onSuccess: async () => {
+      await refreshDocs();
+      toast(tr("att.removed"));
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : tr("common.couldNotDelete"), "neg"),
+  });
   const t = q.data;
 
   const reverse = useMutation({
@@ -162,23 +178,54 @@ export function TxnDetail({ id, onClose }: { id: string | null; onClose: () => v
             </div>
           )}
 
-          {(docs.data ?? []).length > 0 && (
-            <div>
-              <Label className="mb-2">{aiT("ai.attachments")}</Label>
+          <div>
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <Label>{tr("att.title")}</Label>
+              {can.writeTxn && (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-semibold text-brand hover:underline">
+                  <Paperclip className="size-4" /> {attach.isPending ? tr("att.uploading") : tr("att.add")}
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    className="sr-only"
+                    disabled={attach.isPending}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      if (f) attach.mutate(f);
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+            {(docs.data ?? []).length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-[14px] text-muted">{tr("att.none")}</p>
+            ) : (
               <ul className="divide-y divide-line rounded-2xl border border-line">
                 {docs.data!.map((d) => (
-                  <li key={d.id}>
+                  <li key={d.id} className="flex items-center gap-2 pr-2">
                     <button
                       onClick={() => void openDocument(d.id)}
-                      className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-[14.5px] text-brand hover:bg-card-soft"
+                      className="flex min-w-0 flex-1 items-center gap-2 px-4 py-2.5 text-left text-[14.5px] text-brand hover:bg-card-soft"
                     >
                       <FileText className="size-4 shrink-0" /> <span className="truncate">{d.filename}</span>
                     </button>
+                    {can.writeTxn && (
+                      <button
+                        onClick={() => detach.mutate(d.id)}
+                        disabled={detach.isPending}
+                        aria-label={tr("att.remove")}
+                        title={tr("att.remove")}
+                        className="grid size-8 place-items-center rounded-lg text-muted hover:bg-black/5 hover:text-neg"
+                      >
+                        <X className="size-4" />
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
-            </div>
-          )}
+            )}
+          </div>
 
           {t.allocations.length > 0 && (
             <div>

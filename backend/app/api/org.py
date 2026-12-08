@@ -39,12 +39,14 @@ def _me(db: Session, user: User) -> MeOut:
 
 
 @router.get("/me", response_model=MeOut)
-def get_me(user: CurrentUser, db: Session = Depends(get_db)) -> MeOut:
+def get_me(user: CurrentUser, db: Session = Depends(get_db, scope="function")) -> MeOut:
     return _me(db, user)
 
 
 @router.patch("/me", response_model=MeOut)
-def patch_me(body: MePatch, user: CurrentUser, db: Session = Depends(get_db)) -> MeOut:
+def patch_me(
+    body: MePatch, user: CurrentUser, db: Session = Depends(get_db, scope="function")
+) -> MeOut:
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(user, k, v)
     db.flush()
@@ -52,13 +54,15 @@ def patch_me(body: MePatch, user: CurrentUser, db: Session = Depends(get_db)) ->
 
 
 @router.post("/orgs", response_model=OrgOut, status_code=201)
-def create_org(body: OrgIn, user: CurrentUser, db: Session = Depends(get_db)) -> Organization:
+def create_org(
+    body: OrgIn, user: CurrentUser, db: Session = Depends(get_db, scope="function")
+) -> Organization:
     """Business setup: creates the org, makes the caller its owner, seeds accounts/categories."""
     return setup.create_organization(db, user, **body.model_dump())
 
 
 @router.get("/org", response_model=OrgOut)
-def get_org(ctx: Ctx, db: Session = Depends(get_db)) -> Organization:
+def get_org(ctx: Ctx, db: Session = Depends(get_db, scope="function")) -> Organization:
     org = db.get(Organization, ctx.org_id)
     assert org is not None
     return org
@@ -66,7 +70,9 @@ def get_org(ctx: Ctx, db: Session = Depends(get_db)) -> Organization:
 
 @router.patch("/org", response_model=OrgOut)
 def patch_org(
-    body: OrgPatch, ctx: OrgContext = require(Permission.MANAGE_ORG), db: Session = Depends(get_db)
+    body: OrgPatch,
+    ctx: OrgContext = require(Permission.MANAGE_ORG),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Organization:
     org = db.get(Organization, ctx.org_id)
     assert org is not None
@@ -79,7 +85,7 @@ def patch_org(
 
 
 @router.get("/org/members", response_model=list[MemberOut])
-def list_members(ctx: Ctx, db: Session = Depends(get_db)) -> list[MemberOut]:
+def list_members(ctx: Ctx, db: Session = Depends(get_db, scope="function")) -> list[MemberOut]:
     rows = db.execute(
         select(User, OrganizationMembership.role)
         .join(OrganizationMembership, OrganizationMembership.user_id == User.id)
@@ -90,7 +96,9 @@ def list_members(ctx: Ctx, db: Session = Depends(get_db)) -> list[MemberOut]:
 
 @router.post("/org/members", response_model=MemberOut, status_code=201)
 def add_member(
-    body: MemberIn, ctx: OrgContext = require(Permission.MANAGE_ORG), db: Session = Depends(get_db)
+    body: MemberIn,
+    ctx: OrgContext = require(Permission.MANAGE_ORG),
+    db: Session = Depends(get_db, scope="function"),
 ) -> MemberOut:
     """Adds someone who has already signed in once (so their account exists)."""
     user = db.scalar(select(User).where(User.email == body.email.lower()))
@@ -112,7 +120,9 @@ def add_member(
 
 @router.delete("/org/members/{user_id}", status_code=204)
 def remove_member(
-    user_id: str, ctx: OrgContext = require(Permission.MANAGE_ORG), db: Session = Depends(get_db)
+    user_id: str,
+    ctx: OrgContext = require(Permission.MANAGE_ORG),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     m = db.scalar(
         select(OrganizationMembership).where(
@@ -137,7 +147,7 @@ def remove_member(
 def audit_log(
     limit: int = 100,
     ctx: OrgContext = require(Permission.MANAGE_ORG),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> list[dict[str, object]]:
     rows = db.scalars(
         select(AuditLog)

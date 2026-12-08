@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app.api import ai, auth, events, masters, org, reports, transactions
+from app.api import ai, auth, documents, events, masters, org, reports, transactions
 from app.core.client_ip import client_ip, resolve_source
 from app.core.config import get_settings
 from app.core.db import get_engine
@@ -154,6 +154,7 @@ for r in (
     masters.router,
     events.router,
     transactions.router,
+    documents.router,
     reports.router,
     ai.router,
 ):

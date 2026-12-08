@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Download, Search } from "lucide-react";
+import { Download, ScanLine, Search } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { api } from "@/lib/api";
@@ -10,12 +10,13 @@ import { fmt } from "@/i18n/dict";
 import { formatINR } from "@/lib/format";
 import { useLookups } from "@/lib/queries";
 import { recordIdParam } from "@/lib/routes";
-import { useSession } from "@/lib/session";
+import { useCan, useSession } from "@/lib/session";
 import type { TxnKind } from "@/lib/types";
 import { useEntry } from "@/components/forms/EntryProvider";
 import { Button, Card, EmptyState, ErrorState, Input, PageHeader, Pills, Select, Skeleton } from "@/components/ui";
 import { KIND_LABEL, TxnRow } from "@/components/transactions/TxnRow";
 import { TxnDetail } from "@/components/transactions/TxnDetail";
+import { ReceiptScanDialog } from "@/components/assistant/ReceiptScan";
 
 type Tab = "all" | "out" | "in" | "payments" | "transfer" | "draft";
 const TAB_KINDS: Record<Tab, TxnKind[] | undefined> = {
@@ -42,6 +43,8 @@ const URL_TAB: Record<string, Tab> = {
 
 function TransactionsInner() {
   const { t, orgId } = useSession();
+  const can = useCan();
+  const [scan, setScan] = useState(false);
   const entry = useEntry();
   const L = useLookups();
   const params = useSearchParams();
@@ -118,7 +121,13 @@ function TransactionsInner() {
             <Button variant="secondary" onClick={() => void exportCSV()}>
               <Download className="size-4" /> {t("action.export")}
             </Button>
+            {can.writeTxn && (
+              <Button variant="secondary" onClick={() => setScan(true)}>
+                <ScanLine className="size-4" /> {t("att.scan")}
+              </Button>
+            )}
             <Button onClick={() => entry.openTxn("expense")}>+ {t("action.addExpense")}</Button>
+            {scan && <ReceiptScanDialog open={scan} onOpenChange={setScan} />}
           </>
         }
       />

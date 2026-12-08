@@ -82,14 +82,16 @@ class ConversationIn(BaseModel):
 
 @router.post("/conversations", status_code=201)
 def create_conversation(
-    body: ConversationIn, ctx: Ctx, db: Session = Depends(get_db)
+    body: ConversationIn, ctx: Ctx, db: Session = Depends(get_db, scope="function")
 ) -> dict[str, Any]:
     c = orchestrator.new_conversation(db, ctx, body.mode)
     return {"id": str(c.id), "mode": c.mode, "title": c.title, "messages": [], "open_drafts": []}
 
 
 @router.get("/conversations")
-def list_conversations(ctx: Ctx, db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def list_conversations(
+    ctx: Ctx, db: Session = Depends(get_db, scope="function")
+) -> list[dict[str, Any]]:
     rows = db.scalars(
         select(AiConversation)
         .where(AiConversation.org_id == ctx.org_id, AiConversation.user_id == ctx.user_id)
@@ -103,7 +105,9 @@ def list_conversations(ctx: Ctx, db: Session = Depends(get_db)) -> list[dict[str
 
 
 @router.get("/conversations/{cid}")
-def get_conversation(cid: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db)) -> dict[str, Any]:
+def get_conversation(
+    cid: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db, scope="function")
+) -> dict[str, Any]:
     c = orchestrator.get_conversation(db, ctx, cid)
     msgs = db.scalars(
         select(AiMessage).where(AiMessage.conversation_id == c.id).order_by(AiMessage.seq)
@@ -121,7 +125,9 @@ def get_conversation(cid: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db)) ->
 
 
 @router.delete("/conversations/{cid}", status_code=204)
-def delete_conversation(cid: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db)) -> Response:
+def delete_conversation(
+    cid: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db, scope="function")
+) -> Response:
     c = orchestrator.get_conversation(db, ctx, cid)
     db.delete(c)
     return Response(status_code=204)
@@ -149,7 +155,7 @@ def send_message(
     cid: uuid.UUID,
     body: MessageIn,
     ctx: AiCtx,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     providers: Providers = Depends(get_providers),
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> dict[str, Any]:
@@ -173,7 +179,7 @@ async def send_voice(
     language: Literal["auto", "en", "hi", "mr"] = Form("auto"),
     page_event_id: uuid.UUID | None = Form(None),
     mode: Literal["chat", "daily", "review"] | None = Form(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     providers: Providers = Depends(get_providers),
     speech: SarvamClient = Depends(get_speech),
     idempotency_key: Annotated[str | None, Header()] = None,
@@ -251,7 +257,7 @@ class TtsIn(BaseModel):
 def tts(
     body: TtsIn,
     ctx: AiCtx,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     speech: SarvamClient = Depends(get_speech),
 ) -> Response:
     code = tts_language(body.text, None if body.language == "auto" else body.language)
@@ -290,7 +296,7 @@ def tts(
 @router.get("/drafts")
 def list_drafts(
     ctx: Ctx,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     status_: Annotated[Literal["open", "all"], Query(alias="status")] = "open",
     conversation_id: uuid.UUID | None = None,
 ) -> list[dict[str, Any]]:
@@ -311,7 +317,7 @@ class DraftPatch(BaseModel):
 
 @router.patch("/drafts/{draft_id}")
 def patch_draft(
-    draft_id: uuid.UUID, body: DraftPatch, ctx: Ctx, db: Session = Depends(get_db)
+    draft_id: uuid.UUID, body: DraftPatch, ctx: Ctx, db: Session = Depends(get_db, scope="function")
 ) -> dict[str, Any]:
     from app.core.errors import Conflict
 
@@ -345,7 +351,9 @@ class ConfirmIn(BaseModel):
 
 
 @router.post("/drafts/confirm")
-def confirm_drafts(body: ConfirmIn, ctx: Ctx, db: Session = Depends(get_db)) -> dict[str, Any]:
+def confirm_drafts(
+    body: ConfirmIn, ctx: Ctx, db: Session = Depends(get_db, scope="function")
+) -> dict[str, Any]:
     outcomes = orchestrator.confirm_drafts(db, ctx, [(i.id, i.version) for i in body.items], None)
     for i in body.items:
         d = db.get(AiDraft, i.id)
@@ -363,7 +371,9 @@ def confirm_drafts(body: ConfirmIn, ctx: Ctx, db: Session = Depends(get_db)) -> 
 
 
 @router.post("/drafts/{draft_id}/cancel")
-def cancel_draft(draft_id: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db)) -> dict[str, Any]:
+def cancel_draft(
+    draft_id: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db, scope="function")
+) -> dict[str, Any]:
     d = drafts.get_own(db, ctx, draft_id, lock=True)
     drafts.cancel(db, ctx, d)
     _rebind(db, d)
@@ -378,7 +388,7 @@ async def scan_receipt(
     ctx: AiCtx,
     file: UploadFile = File(...),
     event_id: uuid.UUID | None = Form(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     providers: Providers = Depends(get_providers),
     _: OrgContext = require(Permission.WRITE_TXN),
 ) -> dict[str, Any]:
@@ -427,7 +437,9 @@ async def scan_receipt(
 
 
 @router.get("/documents/{doc_id}/file")
-def document_file(doc_id: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db)) -> Response:
+def document_file(
+    doc_id: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db, scope="function")
+) -> Response:
     doc = db.get(AiDocument, doc_id)
     if doc is None or doc.org_id != ctx.org_id:
         raise NotFound("Document not found")
@@ -440,7 +452,7 @@ def document_file(doc_id: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db)) ->
 
 @router.get("/documents/by-transaction/{txn_id}")
 def documents_for_txn(
-    txn_id: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db)
+    txn_id: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db, scope="function")
 ) -> list[dict[str, Any]]:
     rows = db.scalars(
         select(AiDocument).where(
@@ -454,14 +466,16 @@ def documents_for_txn(
 
 
 @router.get("/daily-review")
-def daily_review(ctx: Ctx, db: Session = Depends(get_db), on: date | None = None) -> dict[str, Any]:
+def daily_review(
+    ctx: Ctx, db: Session = Depends(get_db, scope="function"), on: date | None = None
+) -> dict[str, Any]:
     return tools.daily_review_data(db, ctx, on or today_ist())
 
 
 @router.get("/usage")
 def ai_usage(
     ctx: OrgContext = require(Permission.MANAGE_ORG),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     date_from: date | None = None,
     date_to: date | None = None,
 ) -> dict[str, Any]:

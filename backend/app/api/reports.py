@@ -28,7 +28,7 @@ def get_dashboard(
     date_from: date | None = None,
     date_to: date | None = None,
     event_id: uuid.UUID | None = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     if event_id:
         get_in_org(db, Event, event_id, ctx, "Event")
@@ -41,7 +41,7 @@ def get_dashboard(
 def trial_balance(
     as_of: date | None = None,
     ctx: OrgContext = require(Permission.VIEW_ACCOUNTING),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     return reports.trial_balance(db, ctx, as_of or today_ist())
 
@@ -52,7 +52,7 @@ def profit_loss(
     date_to: date | None = None,
     event_id: uuid.UUID | None = None,
     ctx: OrgContext = require(Permission.VIEW_ACCOUNTING),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     d0, d1 = _range(db, ctx, date_from, date_to)
     if event_id:
@@ -64,7 +64,7 @@ def profit_loss(
 def balance_sheet(
     as_of: date | None = None,
     ctx: OrgContext = require(Permission.VIEW_ACCOUNTING),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     return reports.balance_sheet(db, ctx, as_of or today_ist())
 
@@ -74,7 +74,7 @@ def cash_flow(
     date_from: date | None = None,
     date_to: date | None = None,
     ctx: OrgContext = require(Permission.VIEW_ACCOUNTING),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     d0, d1 = _range(db, ctx, date_from, date_to)
     return reports.cash_flow(db, ctx, d0, d1)
@@ -87,7 +87,7 @@ def categories(
     date_from: date | None = None,
     date_to: date | None = None,
     event_id: uuid.UUID | None = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> list[dict[str, Any]]:
     d0, d1 = _range(db, ctx, date_from, date_to)
     return reports.category_breakdown(db, ctx, kind, d0, d1, event_id)
@@ -99,7 +99,7 @@ def parties(
     party: str = Query("vendor", pattern="^(vendor|client)$"),
     date_from: date | None = None,
     date_to: date | None = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> list[dict[str, Any]]:
     d0, d1 = _range(db, ctx, date_from, date_to)
     return reports.party_breakdown(db, ctx, party, d0, d1)
@@ -109,14 +109,14 @@ def parties(
 def outstanding(
     ctx: Ctx,
     side: str = Query("receivable", pattern="^(receivable|payable)$"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     return reports.outstanding(db, ctx, side)
 
 
 @router.get("/reports/events")
 def events(
-    ctx: Ctx, include_pipeline: bool = False, db: Session = Depends(get_db)
+    ctx: Ctx, include_pipeline: bool = False, db: Session = Depends(get_db, scope="function")
 ) -> list[dict[str, Any]]:
     return reports.event_profitability(db, ctx, include_pipeline)
 
@@ -127,7 +127,7 @@ def monthly(
     date_from: date | None = None,
     date_to: date | None = None,
     event_id: uuid.UUID | None = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> list[dict[str, Any]]:
     d0, d1 = _range(db, ctx, date_from, date_to)
     return reports.monthly_series(db, ctx, d0, d1, event_id)
@@ -135,6 +135,6 @@ def monthly(
 
 @router.get("/reports/money-accounts")
 def money_accounts(
-    ctx: Ctx, as_of: date | None = None, db: Session = Depends(get_db)
+    ctx: Ctx, as_of: date | None = None, db: Session = Depends(get_db, scope="function")
 ) -> list[dict[str, Any]]:
     return reports.money_accounts(db, ctx, as_of)
