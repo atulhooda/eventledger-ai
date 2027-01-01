@@ -9,10 +9,13 @@ dependencies = [
     "email-validator>=2.4.0",
     "fastapi>=0.165.1",
     "httpx>=0.29.0",
+    "pillow>=13.0.0",
+    "pillow-heif>=1.9.0",
     "psycopg[binary]>=3.3.9",
     "pydantic>=2",
     "pydantic-settings>=2.16.4",
     "pyjwt[crypto]>=2.15.1",
+    "pypdfium2>=5.16.1",
     "python-multipart>=0.0.34",
     "rapidfuzz>=3.14.7",
     "sqlalchemy>=2.0",
@@ -40,6 +43,7 @@ ignore = ["B008", "RUF012"]
 "app/ai/normalize.py" = ["RUF001", "RUF002", "RUF003", "E501"]
 "app/ai/matching.py" = ["RUF001", "RUF002", "RUF003", "E501"]
 "tests/*" = ["RUF001", "RUF002", "RUF003"]
+"evals/*" = ["RUF001", "RUF002", "RUF003", "E501"]
 # Generated migrations keep long CHECK-constraint strings on one line.
 "alembic/versions/*" = ["E501"]
 

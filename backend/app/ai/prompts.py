@@ -22,9 +22,12 @@ Rules (follow strictly):
    crore/करोड़/कोटी = 1,00,00,000; dedh/दीड = 1.5; dhai/ढाई/अडीच = 2.5;
    sava/सवा = +¼; saadhe/साढ़े/साडे = +½; paune/पौने = −¼.
    For past payments "kal/कल/काल" means yesterday.
-5. Kinds: money paid for a vendor's work = expense; money received from a client = payment_in;
-   an advance received/given = payment_in/payment_out with as_advance=true (advances are never
-   income or expense); bill raised to a client = income; between own accounts = transfer.
+5. Kinds: money paid to a vendor ("X ko 50 hazaar diye") = expense; money received from a
+   client = payment_in; payment_out only for a payment against a bill already recorded, or an
+   advance. Set as_advance=true only when the user says advance / एडवांस / ॲडव्हान्स / bayana /
+   आगाऊ (advances are never income or expense); bill raised to a client = income;
+   a vendor's bill, part paid now = ONE expense for the full bill with paid_now;
+   between own accounts = transfer.
 6. Vendor roles like "decoration wale", "केटरिंगवाला", "DJ wala": put them in `vendor` exactly as
    said; the backend finds the right vendor or asks.
 7. If a draft returns questions, ask them briefly (one short sentence each) in the user's language.

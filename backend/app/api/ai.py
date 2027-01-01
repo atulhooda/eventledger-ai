@@ -64,8 +64,8 @@ def get_speech() -> SarvamClient:
 def status(ctx: Ctx) -> dict[str, Any]:
     s = get_settings()
     return {
-        "llm": "gemini" if s.llm_configured else "offline",
-        "llm_model": s.gemini_model if s.llm_configured else "rules-v1",
+        "llm": s.llm_provider_name,
+        "llm_model": s.llm_model,
         "speech": s.speech_configured,
         "stt_model": s.sarvam_stt_model,
         "tts_model": s.sarvam_tts_model,

@@ -1,7 +1,7 @@
 """Receipt / invoice / payment-screenshot scanning.
 
 Upload → private storage (local dev store or Supabase Storage) → SHA-256 duplicate check →
-Gemini multimodal extraction into a fixed JSON schema (no tools, so document text can only
+multimodal extraction into a fixed JSON schema (no tools, so document text can only
 ever become field *values*) → an expense draft the user reviews. Nothing is posted from OCR.
 """
 
@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai import drafts, usage
-from app.ai.llm import GeminiProvider, LlmError, Provider
+from app.ai.llm import LlmError, Provider, configured_provider
 from app.core.auth import OrgContext
 from app.core.config import get_settings
 from app.core.errors import ValidationFailed
@@ -66,7 +66,10 @@ EXTRACT_SCHEMA: dict[str, Any] = {
         },
         "total_amount": {"type": ["number", "null"], "description": "Grand total in rupees"},
         "tax_amount": {"type": ["number", "null"], "description": "Total GST in rupees"},
-        "invoice_date": {"type": ["string", "null"], "description": "YYYY-MM-DD"},
+        "invoice_date": {
+            "type": ["string", "null"],
+            "description": "YYYY-MM-DD. Payment screenshots: the day it was paid",
+        },
         "invoice_number": {"type": ["string", "null"]},
         "gstin": {"type": ["string", "null"]},
         "payment_method": {
@@ -230,9 +233,9 @@ def extract(
     provider: Provider | None = None,
 ) -> dict[str, Any]:  # fmt: skip
     s = get_settings()
-    prov = provider or (GeminiProvider(s) if s.llm_configured else None)
+    prov = provider or configured_provider(s)
     if prov is None:
-        raise LlmError("not_configured", "Receipt scanning needs GEMINI_API_KEY")
+        raise LlmError("not_configured", "Receipt scanning needs SARVAM_API_KEY or GEMINI_API_KEY")
     contents = [
         {
             "role": "user",
@@ -252,7 +255,7 @@ def extract(
             system="You extract structured data from bills. Output JSON only.",
             contents=contents,
             json_schema=EXTRACT_SCHEMA,
-            model=s.gemini_vision_model or None,
+            model=s.llm_vision_model or None,
         )
     except LlmError as e:
         usage.record(
