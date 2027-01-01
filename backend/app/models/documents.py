@@ -41,6 +41,7 @@ class ClientDocument(IdMixin, OrgScoped, TimestampMixin, Base):
     doc_date: Mapped[date] = mapped_column(Date)
     valid_until: Mapped[date | None] = mapped_column(Date)
     title: Mapped[str | None] = mapped_column(String(200))
+    venue: Mapped[str | None] = mapped_column(String(300))
     notes: Mapped[str | None] = mapped_column(Text)
     terms: Mapped[str | None] = mapped_column(Text)
     subtotal_paise: Mapped[int] = mapped_column(BigInteger, default=0)
@@ -74,6 +75,13 @@ class ClientDocumentLine(IdMixin, OrgScoped, Base):
     document_id: Mapped[uuid.UUID] = fk("client_documents.id", nullable=False, ondelete="CASCADE")
     line_no: Mapped[int] = mapped_column(Integer)
     description: Mapped[str] = mapped_column(String(300))
+    # Work sheet columns: which booking a line belongs to (date, bill no, venue) and for how
+    # many days. Quotations use `details` for the size/specification column.
+    line_date: Mapped[date | None] = mapped_column(Date)
+    bill_no: Mapped[str | None] = mapped_column(String(60))
+    venue: Mapped[str | None] = mapped_column(String(300))
+    details: Mapped[str | None] = mapped_column(String(300))
+    days: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=Decimal(1), server_default="1")
     category: Mapped[str | None] = mapped_column(String(100))
     quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3))
     rate_paise: Mapped[int] = mapped_column(BigInteger)
@@ -85,6 +93,7 @@ class ClientDocumentLine(IdMixin, OrgScoped, Base):
 
     __table_args__ = (
         CheckConstraint("quantity > 0", name="quantity"),
+        CheckConstraint("days > 0", name="days_positive"),
         CheckConstraint("rate_paise >= 0 AND amount_paise >= 0 AND tax_paise >= 0", name="money"),
         CheckConstraint("gst_rate_bp BETWEEN 0 AND 2800", name="gst_rate"),
     )

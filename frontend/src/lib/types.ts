@@ -18,6 +18,7 @@ export interface Org {
   default_language: Lang;
   fy_start_month: number;
   is_demo: boolean;
+  has_logo?: boolean;
 }
 
 export interface Me {
@@ -607,6 +608,11 @@ export interface DocLineInput {
   quantity: number | string;
   rate_paise: number;
   gst_rate_bp: number;
+  line_date?: string | null;
+  bill_no?: string | null;
+  venue?: string | null;
+  details?: string | null;
+  days?: number | string;
 }
 
 export interface DocLine {
@@ -619,6 +625,11 @@ export interface DocLine {
   amount_paise: number;
   gst_rate_bp: number;
   tax_paise: number;
+  line_date: string | null;
+  bill_no: string | null;
+  venue: string | null;
+  details: string | null;
+  days: number;
 }
 
 export interface DocSummary {
@@ -653,6 +664,8 @@ export interface DocParty {
 }
 
 export interface ClientDoc extends DocSummary {
+  venue: string | null;
+  event_date: string | null;
   notes: string | null;
   terms: string | null;
   lines: DocLine[];
@@ -668,6 +681,7 @@ export interface DocInput {
   doc_date?: string | null;
   valid_until?: string | null;
   title?: string | null;
+  venue?: string | null;
   notes?: string | null;
   terms?: string | null;
   lines: DocLineInput[];
@@ -679,6 +693,9 @@ export interface ExpenditureLine {
   quantity: number;
   rate_paise: number;
   gst_rate_bp: number;
+  line_date: string | null;
+  bill_no: string | null;
+  venue: string | null;
 }
 
 export interface TxnAttachment {
@@ -686,4 +703,63 @@ export interface TxnAttachment {
   filename: string;
   content_type: string;
   duplicate?: boolean;
+}
+
+// Event closing statement (read-only; changes nothing in the books)
+export interface ClosingBill {
+  txn_id: string;
+  date: string;
+  description: string;
+  amount_paise: number;
+  settled_paise: number;
+  pending_paise: number;
+}
+export interface ClosingPayment {
+  txn_id: string;
+  date: string;
+  kind: "payment_in" | "refund_out";
+  amount_paise: number;
+  method: PaymentMethod | null;
+  reference: string | null;
+}
+export interface ClosingVendor {
+  vendor_id: string | null;
+  name: string;
+  categories: string[];
+  billed_paise: number;
+  paid_paise: number;
+  pending_paise: number;
+}
+export interface ClosingCheck {
+  key: "billed" | "drafts" | "client_paid" | "vendors_paid";
+  ok: boolean;
+  amount_paise: number;
+  count: number;
+}
+export interface EventClosing {
+  event_id: string;
+  event_name: string;
+  status: EventStatus;
+  client_name: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  venue: string | null;
+  contract_value_paise: number;
+  billed_paise: number;
+  client_billing_paise: number;
+  billing_from_contract: boolean;
+  vendor_expenses_paise: number;
+  received_paise: number;
+  pending_from_client_paise: number;
+  vendor_paid_paise: number;
+  vendor_pending_paise: number;
+  profit_paise: number;
+  margin_bp: number | null;
+  cash_position_paise: number;
+  client_bills: ClosingBill[];
+  client_payments: ClosingPayment[];
+  vendors: ClosingVendor[];
+  categories: { name: string; amount_paise: number }[];
+  checks: ClosingCheck[];
+  ready_to_close: boolean;
 }

@@ -42,6 +42,7 @@ import type {
   DocSummary,
   ExpenditureLine,
   TxnAttachment,
+  EventClosing,
 } from "./types";
 
 /**
@@ -219,6 +220,9 @@ export const api = {
   createOrg: (b: Partial<Org> & { name: string }) => post<Org>("/orgs", b),
   org: () => get<Org>("/org"),
   patchOrg: (b: Partial<Org>) => patch<Org>("/org", b),
+  orgLogo: () => get<{ data_url: string | null }>("/org/logo"),
+  putOrgLogo: (dataUrl: string) => put<{ data_url: string | null }>("/org/logo", { data_url: dataUrl }),
+  deleteOrgLogo: () => del("/org/logo"),
   members: () => get<Member[]>("/org/members"),
   addMember: (b: { email: string; role: string }) => post<Member>("/org/members", b),
   removeMember: (userId: string) => del(apiPath`/org/members/${userId}`),
@@ -431,6 +435,7 @@ export const api = {
     post<ClientDoc>(apiPath`/documents/${id}/status`, { status, apply_to_event: applyToEvent }),
   duplicateDocument: (id: string, kind?: DocKind) => post<ClientDoc>(apiPath`/documents/${id}/duplicate`, kind ? { kind } : {}),
   deleteDocument: (id: string) => del(apiPath`/documents/${id}`),
+  eventClosing: (eventId: string) => get<EventClosing>(apiPath`/events/${eventId}/closing`),
   expenditureLines: (eventId: string, group: "category" | "item") =>
     get<ExpenditureLine[]>(apiPath`/events/${eventId}/expenditure-lines`, { group }),
 };

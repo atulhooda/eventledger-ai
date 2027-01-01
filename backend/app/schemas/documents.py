@@ -18,8 +18,14 @@ class DocLineIn(BaseModel):
     )
     rate_paise: int = Field(ge=0, le=MAX_PAISE)
     gst_rate_bp: int = Field(default=0, ge=0, le=2800)
+    # Work sheet columns (optional everywhere): the booking a line belongs to, and its days.
+    line_date: date | None = None
+    bill_no: str | None = Field(default=None, max_length=60)
+    venue: str | None = Field(default=None, max_length=300)
+    details: str | None = Field(default=None, max_length=300)
+    days: Decimal = Field(default=Decimal(1), gt=0, le=366, max_digits=8, decimal_places=2)
 
-    @field_validator("description", "category")
+    @field_validator("description", "category", "bill_no", "venue", "details")
     @classmethod
     def _strip(cls, v: str | None) -> str | None:
         return v.strip() or None if isinstance(v, str) else v
@@ -38,6 +44,7 @@ class DocIn(BaseModel):
     doc_date: date | None = None
     valid_until: date | None = None
     title: str | None = Field(default=None, max_length=200)
+    venue: str | None = Field(default=None, max_length=300)
     notes: str | None = Field(default=None, max_length=4000)
     terms: str | None = Field(default=None, max_length=4000)
     lines: list[DocLineIn] = Field(min_length=1, max_length=200)
@@ -52,6 +59,7 @@ class DocPatch(BaseModel):
     valid_until: date | None = None
     clear_valid_until: bool = False
     title: str | None = Field(default=None, max_length=200)
+    venue: str | None = Field(default=None, max_length=300)
     notes: str | None = Field(default=None, max_length=4000)
     terms: str | None = Field(default=None, max_length=4000)
     lines: list[DocLineIn] | None = Field(default=None, min_length=1, max_length=200)
@@ -78,6 +86,11 @@ class DocLineOut(BaseModel):
     amount_paise: int
     gst_rate_bp: int
     tax_paise: int
+    line_date: date | None = None
+    bill_no: str | None = None
+    venue: str | None = None
+    details: str | None = None
+    days: float = 1
 
 
 class DocSummary(BaseModel):
@@ -112,6 +125,8 @@ class PartyBlock(BaseModel):
 
 
 class DocOut(DocSummary):
+    venue: str | None = None
+    event_date: date | None = None
     notes: str | None
     terms: str | None
     lines: list[DocLineOut]
@@ -127,3 +142,6 @@ class ExpenditureLine(BaseModel):
     quantity: float = 1
     rate_paise: int
     gst_rate_bp: int = 0
+    line_date: date | None = None
+    bill_no: str | None = None
+    venue: str | None = None

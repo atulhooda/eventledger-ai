@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -7,6 +7,8 @@ from app.core.db import get_db
 from app.core.errors import Conflict, NotFound, ValidationFailed
 from app.models import AuditLog, Organization, OrganizationMembership, User
 from app.schemas.core import (
+    LogoIn,
+    LogoOut,
     MemberIn,
     MemberOut,
     MembershipOut,
@@ -82,6 +84,43 @@ def patch_org(
     db.flush()
     audit(db, ctx, "update", org, before)
     return org
+
+
+@router.get("/org/logo", response_model=LogoOut)
+def get_logo(ctx: Ctx, db: Session = Depends(get_db, scope="function")) -> LogoOut:
+    return LogoOut(
+        data_url=db.scalar(select(Organization.logo_data_url).where(Organization.id == ctx.org_id))
+    )
+
+
+@router.put("/org/logo", response_model=LogoOut)
+def put_logo(
+    body: LogoIn,
+    ctx: OrgContext = require(Permission.MANAGE_ORG),
+    db: Session = Depends(get_db, scope="function"),
+) -> LogoOut:
+    org = db.get(Organization, ctx.org_id)
+    assert org is not None
+    before = snapshot(org)
+    org.logo_data_url = body.data_url
+    db.flush()
+    audit(db, ctx, "update", org, before)
+    return LogoOut(data_url=org.logo_data_url)
+
+
+@router.delete("/org/logo", status_code=204)
+def delete_logo(
+    ctx: OrgContext = require(Permission.MANAGE_ORG),
+    db: Session = Depends(get_db, scope="function"),
+) -> Response:
+    org = db.get(Organization, ctx.org_id)
+    assert org is not None
+    if org.logo_data_url is not None:
+        before = snapshot(org)
+        org.logo_data_url = None
+        db.flush()
+        audit(db, ctx, "update", org, before)
+    return Response(status_code=204)
 
 
 @router.get("/org/members", response_model=list[MemberOut])

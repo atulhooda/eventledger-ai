@@ -10,6 +10,7 @@ from app.core.db import get_db
 from app.core.errors import NotFound
 from app.models import Client, Event, EventTask
 from app.models.events import ACTIVE_STATUSES, PIPELINE_STATUSES
+from app.schemas.closing import EventClosing
 from app.schemas.core import (
     BudgetLineIn,
     EventDetail,
@@ -20,6 +21,7 @@ from app.schemas.core import (
     TaskOut,
     TaskPatch,
 )
+from app.services import closing
 from app.services import events as svc
 from app.services.common import get_in_org
 
@@ -72,6 +74,14 @@ def get_event(
     event_id: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db, scope="function")
 ) -> EventDetail:
     return svc.detail(db, ctx, get_in_org(db, Event, event_id, ctx, "Event"))
+
+
+@router.get("/{event_id}/closing", response_model=EventClosing)
+def closing_statement(
+    event_id: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db, scope="function")
+) -> EventClosing:
+    """Read-only closing statement: billing, expenses, payments, pending, final profit."""
+    return closing.statement(db, ctx, get_in_org(db, Event, event_id, ctx, "Event"))
 
 
 @router.patch("/{event_id}", response_model=EventDetail)

@@ -42,9 +42,12 @@ LOCKED = ("accepted", "rejected")
 # ---------------------------------------------------------------- money
 
 
-def line_money(quantity: Decimal, rate_paise: int, gst_rate_bp: int) -> tuple[int, int]:
-    """(amount, tax) in paise. Integer paise, half-up rounding, tax per line."""
-    amount = int((quantity * rate_paise).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+def line_money(
+    quantity: Decimal, rate_paise: int, gst_rate_bp: int, days: Decimal = Decimal(1)
+) -> tuple[int, int]:
+    """(amount, tax) in paise: quantity x days x rate. Integer paise, half-up rounding,
+    tax per line."""
+    amount = int((quantity * days * rate_paise).quantize(Decimal(1), rounding=ROUND_HALF_UP))
     tax = (amount * gst_rate_bp + 5000) // 10000
     return amount, tax
 
@@ -53,7 +56,7 @@ def _set_lines(doc: ClientDocument, lines: list[DocLineIn]) -> None:
     doc.lines.clear()
     subtotal = tax_total = 0
     for i, li in enumerate(lines, start=1):
-        amount, tax = line_money(li.quantity, li.rate_paise, li.gst_rate_bp)
+        amount, tax = line_money(li.quantity, li.rate_paise, li.gst_rate_bp, li.days)
         doc.lines.append(
             ClientDocumentLine(
                 org_id=doc.org_id,
@@ -65,6 +68,11 @@ def _set_lines(doc: ClientDocument, lines: list[DocLineIn]) -> None:
                 amount_paise=amount,
                 gst_rate_bp=li.gst_rate_bp,
                 tax_paise=tax,
+                line_date=li.line_date,
+                bill_no=li.bill_no,
+                venue=li.venue,
+                details=li.details,
+                days=li.days,
             )
         )
         subtotal += amount
@@ -134,6 +142,7 @@ def create(
         doc_date=data.doc_date or today_ist(),
         valid_until=data.valid_until if data.kind == "quotation" else None,
         title=(data.title or "").strip() or None,
+        venue=(data.venue or "").strip() or None,
         notes=data.notes,
         terms=data.terms,
         idempotency_key=idempotency_key,
@@ -176,7 +185,7 @@ def update(db: Session, ctx: OrgContext, doc: ClientDocument, patch: DocPatch) -
         doc.valid_until = None
     elif patch.valid_until is not None and doc.kind == "quotation":
         doc.valid_until = patch.valid_until
-    for name in ("title", "notes", "terms"):
+    for name in ("title", "venue", "notes", "terms"):
         if name in fields:
             v = getattr(patch, name)
             setattr(doc, name, (v or "").strip() or None)
@@ -232,6 +241,7 @@ def duplicate(
         client_id=doc.client_id,
         event_id=doc.event_id,
         title=doc.title,
+        venue=doc.venue,
         notes=doc.notes,
         terms=doc.terms,
         lines=[
@@ -241,6 +251,11 @@ def duplicate(
                 quantity=li.quantity,
                 rate_paise=li.rate_paise,
                 gst_rate_bp=li.gst_rate_bp,
+                line_date=li.line_date,
+                bill_no=li.bill_no,
+                venue=li.venue,
+                details=li.details,
+                days=li.days,
             )
             for li in doc.lines
         ],
@@ -278,6 +293,9 @@ def expenditure_lines(
                 description=(t.description or cat or "Expense")[:300],
                 category=cat,
                 rate_paise=t.amount_paise,
+                line_date=t.txn_date,
+                bill_no=(t.invoice_number or None) and t.invoice_number[:60],
+                venue=(event.venue or None) and event.venue[:300],
             )
             for t, cat in rows
         ]
@@ -361,12 +379,18 @@ def detail(db: Session, ctx: OrgContext, doc: ClientDocument) -> DocOut:
                 gstin=c.gstin,
             )
     received = None
-    if doc.kind == "work_order" and doc.event_id:
+    event_date = None
+    if doc.event_id:
         ev = db.get(Event, doc.event_id)
         if ev is not None:
-            received = event_svc.financials(db, ctx.org_id, [ev])[ev.id].cash_received_paise
+            event_date = ev.start_date
+            if doc.kind == "work_order":
+                fin = event_svc.financials(db, ctx.org_id, [ev])[ev.id]
+                received = fin.cash_received_paise
     return DocOut(
         **base.model_dump(),
+        venue=doc.venue,
+        event_date=event_date,
         notes=doc.notes,
         terms=doc.terms,
         lines=[
@@ -380,6 +404,11 @@ def detail(db: Session, ctx: OrgContext, doc: ClientDocument) -> DocOut:
                 amount_paise=li.amount_paise,
                 gst_rate_bp=li.gst_rate_bp,
                 tax_paise=li.tax_paise,
+                line_date=li.line_date,
+                bill_no=li.bill_no,
+                venue=li.venue,
+                details=li.details,
+                days=float(li.days),
             )
             for li in doc.lines
         ],

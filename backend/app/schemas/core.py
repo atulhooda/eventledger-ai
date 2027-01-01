@@ -1,3 +1,6 @@
+import base64
+import binascii
+import re
 import uuid
 from datetime import date, datetime
 from typing import Literal
@@ -77,6 +80,41 @@ class OrgOut(BaseModel):
     default_language: str
     fy_start_month: int
     is_demo: bool
+    has_logo: bool = False
+
+
+LOGO_MAX_BYTES = 300 * 1024
+
+
+class LogoIn(BaseModel):
+    """The business logo as a data URL. PNG, JPEG or WebP only (no SVG: it can carry script)."""
+
+    data_url: str = Field(max_length=LOGO_MAX_BYTES * 4 // 3 + 64)
+
+    @field_validator("data_url")
+    @classmethod
+    def _image(cls, v: str) -> str:
+        m = re.fullmatch(r"data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/]+=*)", v.strip())
+        if not m:
+            raise ValueError("The logo must be a PNG, JPEG or WebP image")
+        try:
+            raw = base64.b64decode(m.group(2), validate=True)
+        except binascii.Error as e:
+            raise ValueError("The logo file is damaged") from e
+        if len(raw) > LOGO_MAX_BYTES:
+            raise ValueError("The logo must be smaller than 300 KB")
+        magic = {
+            "png": raw.startswith(b"\x89PNG\r\n\x1a\n"),
+            "jpeg": raw.startswith(b"\xff\xd8\xff"),
+            "webp": raw[:4] == b"RIFF" and raw[8:12] == b"WEBP",
+        }
+        if not magic[m.group(1)]:
+            raise ValueError("The logo file does not match its type")
+        return v.strip()
+
+
+class LogoOut(BaseModel):
+    data_url: str | None
 
 
 class MembershipOut(BaseModel):

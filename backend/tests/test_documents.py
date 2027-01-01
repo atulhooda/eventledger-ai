@@ -126,6 +126,9 @@ def test_work_order_lines_come_from_confirmed_event_expenses(api: Api) -> None:
             "quantity": 1,
             "rate_paise": 30 * K,
             "gst_rate_bp": 0,
+            "line_date": None,
+            "bill_no": None,
+            "venue": None,
         }
     ]
     items = api.get(f"/events/{ev['id']}/expenditure-lines?group=item")
@@ -201,3 +204,156 @@ def test_attachments_are_org_scoped_and_checked(api: Api, make_api: Callable[...
     other = make_api(org_name="Other Co")
     assert _upload(other, t["id"]).status_code == 404
     assert _upload(api, t["id"], b"<script>alert(1)</script>", "x.png").status_code == 422
+
+
+def test_work_sheet_lines_carry_date_bill_venue_and_days(api: Api) -> None:
+    ev = _event(api, status="confirmed")
+    booking = {"line_date": "2026-12-05", "bill_no": "B-17", "venue": "Hyatt Regency"}
+    stage = line("Stage", 10 * K, quantity=2, days="1.5", **booking)
+    lights = line("Par lights", 500, quantity=24, **booking)
+    wo = api.post(
+        "/documents", doc("work_order", stage, lights, event_id=ev["id"], venue="Hyatt Regency")
+    )
+    a, b = wo["lines"]
+    assert a["amount_paise"] == 30 * K and a["days"] == 1.5  # 2 x 1.5 days x ₹100
+    assert b["amount_paise"] == 12_000 and b["days"] == 1  # 24 x ₹5
+    assert (a["line_date"], a["bill_no"], a["venue"]) == ("2026-12-05", "B-17", "Hyatt Regency")
+    assert wo["venue"] == "Hyatt Regency" and wo["total_paise"] == 30 * K + 12_000
+    copy = api.post(f"/documents/{wo['id']}/duplicate", {}, expect=201)
+    assert copy["lines"][0]["bill_no"] == "B-17" and copy["lines"][0]["days"] == 1.5
+    assert copy["venue"] == "Hyatt Regency"
+    # Days must be positive; bill numbers are short.
+    api.post("/documents", doc("work_order", line(days=0)), expect=422)
+    api.post("/documents", doc("work_order", line(bill_no="x" * 61)), expect=422)
+
+
+def test_item_fill_brings_date_bill_no_and_venue(api: Api) -> None:
+    ev = _event(api, status="confirmed")
+    api.patch(f"/events/{ev['id']}", {"venue": "Hyatt Regency"})
+    api.txn(
+        kind="expense",
+        amount_paise=25 * K,
+        description="Stage flowers",
+        category_id=api.category("Decoration"),
+        event_id=ev["id"],
+        payment_method="cash",
+        invoice_number="INV-9",
+        txn_date="2026-12-05",
+    )
+    (item,) = api.get(f"/events/{ev['id']}/expenditure-lines?group=item")
+    assert item["line_date"] == "2026-12-05" and item["bill_no"] == "INV-9"
+    assert item["venue"] == "Hyatt Regency"
+
+
+def test_business_logo_is_checked_and_owner_only(api: Api, make_api: Callable[..., Api]) -> None:
+    url = "data:image/png;base64," + base64.b64encode(PNG).decode()
+    assert api.get("/org/logo") == {"data_url": None}
+    assert api.put("/org/logo", {"data_url": url}) == {"data_url": url}
+    assert api.get("/org/logo") == {"data_url": url}
+    assert api.get("/org")["has_logo"] is True
+    svg = "data:image/svg+xml;base64," + base64.b64encode(b"<svg onload=alert(1)>").decode()
+    api.put("/org/logo", {"data_url": svg}, expect=422)
+    lying = "data:image/png;base64," + base64.b64encode(b"GIF89a....").decode()
+    api.put("/org/logo", {"data_url": lying}, expect=422)
+    big = "data:image/png;base64," + base64.b64encode(PNG + b"\0" * 310_000).decode()
+    api.put("/org/logo", {"data_url": big}, expect=422)
+    acct = make_api(email="ca@example.com", role_in=api, role="accountant")
+    acct.put("/org/logo", {"data_url": url}, expect=403)
+    assert acct.get("/org/logo") == {"data_url": url}
+    api.req("DELETE", "/org/logo", 204)
+    assert api.get("/org")["has_logo"] is False
+    # The audit log records the change with a marker, not the image itself.
+    med = "data:image/png;base64," + base64.b64encode(PNG + b"\0" * 3000).decode()
+    api.put("/org/logo", {"data_url": med})
+    latest = api.get("/audit")[0]
+    assert latest["after"]["logo_data_url"] == f"<{len(med)} characters>"
+
+
+def test_event_closing_statement(api: Api) -> None:
+    """Hyatt Regency: billed ₹5L, vendors ₹3.2L, client paid ₹3L, one vendor bill open."""
+    client = api.post("/clients", {"name": "Hyatt Regency"})
+    ev = api.post(
+        "/events",
+        {
+            "name": "Hyatt Regency Annual Gala",
+            "client_id": client["id"],
+            "status": "ongoing",
+            "contract_value_paise": 5 * LAKH,
+        },
+    )
+    fresh = api.get(f"/events/{ev['id']}/closing")
+    assert fresh["billing_from_contract"] is True and fresh["client_billing_paise"] == 5 * LAKH
+    assert {c["key"]: c["ok"] for c in fresh["checks"]}["billed"] is False
+
+    inc = api.txn(
+        kind="income",
+        amount_paise=5 * LAKH,
+        upfront_paid_paise=0,
+        category_id=api.category("Event management fees", "income"),
+        client_id=client["id"],
+        event_id=ev["id"],
+    )
+    royal = api.post("/vendors", {"name": "Royal Caterers"})
+    deco = api.post("/vendors", {"name": "Shree Decorators"})
+    api.txn(
+        kind="expense",
+        amount_paise=2 * LAKH,
+        category_id=api.category("Catering"),
+        vendor_id=royal["id"],
+        event_id=ev["id"],
+        payment_method="upi",
+    )
+    api.txn(
+        kind="expense",
+        amount_paise=LAKH,
+        upfront_paid_paise=0,
+        category_id=api.category("Decoration"),
+        vendor_id=deco["id"],
+        event_id=ev["id"],
+    )
+    api.txn(
+        kind="expense",
+        amount_paise=20 * K,
+        category_id=api.category("Decoration"),
+        event_id=ev["id"],
+        payment_method="cash",
+    )
+    api.txn(
+        kind="payment_in",
+        amount_paise=3 * LAKH,
+        client_id=client["id"],
+        event_id=ev["id"],
+        payment_method="upi",
+        reference="UTR123",
+        allocations=[{"target_txn_id": inc["id"], "amount_paise": 3 * LAKH}],
+    )
+    api.txn(
+        kind="expense",
+        amount_paise=9 * K,
+        category_id=api.category("Decoration"),
+        event_id=ev["id"],
+        payment_method="cash",
+        status="draft",
+    )
+
+    s = api.get(f"/events/{ev['id']}/closing")
+    assert s["billing_from_contract"] is False
+    assert s["client_billing_paise"] == 5 * LAKH
+    assert s["vendor_expenses_paise"] == int(3.2 * LAKH)  # the draft is not counted
+    assert s["received_paise"] == 3 * LAKH
+    assert s["pending_from_client_paise"] == 2 * LAKH
+    assert s["vendor_pending_paise"] == LAKH
+    assert s["profit_paise"] == int(1.8 * LAKH) and s["margin_bp"] == 3600
+    assert [v["name"] for v in s["vendors"]] == [
+        "Royal Caterers",
+        "Shree Decorators",
+        "Other spends",
+    ]
+    assert s["vendors"][1]["pending_paise"] == LAKH and s["vendors"][0]["pending_paise"] == 0
+    assert s["client_payments"][0]["reference"] == "UTR123"
+    assert s["client_bills"][0]["pending_paise"] == 2 * LAKH
+    checks = {c["key"]: c for c in s["checks"]}
+    assert checks["drafts"]["count"] == 1 and checks["client_paid"]["amount_paise"] == 2 * LAKH
+    assert s["ready_to_close"] is False
+    # Reading the statement changes nothing in the books.
+    assert api.get(f"/events/{ev['id']}")["financials"]["profit_paise"] == int(1.8 * LAKH)

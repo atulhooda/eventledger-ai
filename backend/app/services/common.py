@@ -26,6 +26,8 @@ def snapshot(obj: Any) -> dict[str, Any]:
         v = getattr(obj, col.key)
         if isinstance(v, uuid.UUID | date | datetime):
             v = str(v)
+        elif isinstance(v, str) and len(v) > 2000:
+            v = f"<{len(v)} characters>"
         out[col.key] = v
     return out
 

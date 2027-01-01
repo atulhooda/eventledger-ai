@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/format";
+import { logoFromFile, useOrgLogo } from "@/lib/logo";
 import { useInvalidateFinancials } from "@/lib/queries";
 import { useCan, useSession } from "@/lib/session";
 import type { Account, Category, Lang, Org, Role } from "@/lib/types";
@@ -95,7 +96,74 @@ export function BusinessTab() {
   const can = useCan();
   if (!org) return <Skeleton className="h-96" />;
   // Keyed so the form re-seeds whenever the org (or its saved data) changes.
-  return <BusinessForm key={`${org.id}:${JSON.stringify(org)}`} org={org} editable={can.manageOrg} />;
+  return (
+    <div className="space-y-6">
+      <BusinessForm key={`${org.id}:${JSON.stringify(org)}`} org={org} editable={can.manageOrg} />
+      <LogoSection editable={can.manageOrg} />
+    </div>
+  );
+}
+
+function LogoSection({ editable }: { editable: boolean }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const logo = useOrgLogo();
+  const [error, setError] = useState<string | null>(null);
+  const done = async (msg: string) => {
+    await Promise.all([qc.invalidateQueries({ queryKey: ["me"] }), qc.invalidateQueries({ queryKey: ["org-logo"] })]);
+    toast(msg);
+  };
+  const upload = useMutation({
+    mutationFn: async (file: File) => api.putOrgLogo(await logoFromFile(file)),
+    onSuccess: () => done("Logo saved"),
+    onError: (e) => setError(errText(e)),
+  });
+  const remove = useMutation({
+    mutationFn: () => api.deleteOrgLogo(),
+    onSuccess: () => done("Logo removed"),
+    onError: (e) => setError(errText(e)),
+  });
+  return (
+    <Section title="Logo" sub="Printed at the top of your quotations, work orders and event statements.">
+      {!editable && <ReadOnlyNote>Only the owner can change the logo.</ReadOnlyNote>}
+      <div className="flex flex-wrap items-center gap-5">
+        <div className="grid h-24 w-64 place-items-center rounded-2xl border border-dashed border-line-strong bg-white p-3">
+          {logo ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logo} alt="Business logo" className="max-h-full max-w-full object-contain" />
+          ) : (
+            <span className="text-[13px] text-muted">No logo yet</span>
+          )}
+        </div>
+        {editable && (
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex h-10 cursor-pointer items-center rounded-xl bg-brand px-4 text-[14px] font-semibold text-white hover:bg-brand-hover">
+              {upload.isPending ? "Uploading…" : logo ? "Change logo" : "Upload logo"}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="sr-only"
+                disabled={upload.isPending}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  setError(null);
+                  if (file) upload.mutate(file);
+                }}
+              />
+            </label>
+            {logo && (
+              <Button variant="ghost" loading={remove.isPending} onClick={() => remove.mutate()}>
+                Remove
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+      <p className="mt-3 text-[13px] text-muted">PNG, JPG or WebP. A wide logo on a white or clear background prints best.</p>
+      {error && <p className="mt-2 text-[14px] font-medium text-neg">{error}</p>}
+    </Section>
+  );
 }
 
 function BusinessForm({ org, editable }: { org: Org; editable: boolean }) {

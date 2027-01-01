@@ -14,7 +14,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, column_property, mapped_column
 
 from app.models.base import Base, IdMixin, OrgScoped, TimestampMixin
 
@@ -30,6 +30,8 @@ class Organization(IdMixin, TimestampMixin, Base):
     phone: Mapped[str | None] = mapped_column(String(20))
     email: Mapped[str | None] = mapped_column(String(200))
     address: Mapped[str | None] = mapped_column(Text)
+    # The business's own logo for quotations and work orders: a small PNG/JPEG/WebP data URL.
+    logo_data_url: Mapped[str | None] = mapped_column(Text, deferred=True)
     city: Mapped[str | None] = mapped_column(String(100))
     state: Mapped[str | None] = mapped_column(String(100))
     fy_start_month: Mapped[int] = mapped_column(Integer, default=4, server_default="4")
@@ -37,6 +39,7 @@ class Organization(IdMixin, TimestampMixin, Base):
     default_language: Mapped[str] = mapped_column(String(5), default="en", server_default="en")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     settings: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    has_logo: Mapped[bool] = column_property(logo_data_url.isnot(None))
 
     __table_args__ = (
         CheckConstraint("fy_start_month BETWEEN 1 AND 12", name="fy_month"),

@@ -10,6 +10,8 @@ function detailHref(kind: DetailKind, id: string): string {
 }
 
 export const eventHref = (id: string) => detailHref("events", id);
+/** The event's closing statement (accounts summary), a static page like the detail pages. */
+export const closingHref = (id: string) => `/events/closing?id=${encodeURIComponent(id)}`;
 export const clientHref = (id: string) => detailHref("clients", id);
 export const vendorHref = (id: string) => detailHref("vendors", id);
 

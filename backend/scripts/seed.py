@@ -83,7 +83,12 @@ def seed(db: Session) -> Organization:
         legal_name="Visionary Events",
         city="Pune",
         state="Maharashtra",
-        phone="98220 00000",
+        phone="8530722768",
+        email="info@visionaryevents.in",
+        address=(
+            "Bramhacorp Business Park, Office No-402, 4th Floor, "
+            "Wadgaon Sheri, Pune, Maharashtra 411014"
+        ),
         default_language="en",
     )
     from app.models import OrganizationMembership
@@ -589,6 +594,60 @@ def seed(db: Session) -> Organization:
                 payment_method="upi",
                 txn_date=d(ago),
             )
+
+    # ---- Event ready for closing: Hyatt Regency (the accountant's closing example).
+    # Billed ₹5L; vendors ₹3.1L (₹1L still unpaid); client paid ₹3L (₹2L pending).
+    hyatt = client("Hyatt Regency Pune", company="Hyatt Regency", city="Pune")
+    ev_hyatt = event(
+        name="Hyatt Regency Annual Gala",
+        event_type="corporate",
+        status="ongoing",
+        client_id=hyatt,
+        start_date=d(-4),
+        end_date=d(-3),
+        venue="Hyatt Regency, Nagar Road, Pune",
+        city="Pune",
+        guest_count=300,
+        contract_value_paise=5 * L,
+        budget_paise=int(3.6 * L),
+    )
+    hyatt_bill = txn(
+        kind="income",
+        amount_paise=5 * L,
+        upfront_paid_paise=0,
+        category_id=inc_cat,
+        client_id=hyatt,
+        event_id=ev_hyatt,
+        txn_date=d(-3),
+        invoice_number="VE/26-27/044",
+        description="Annual Gala: event management",
+    )
+    for cat, v, amt, paid in [
+        ("Catering", caterer, int(1.6 * L), True),
+        ("Decoration", decor, 75 * K, False),
+        ("Sound and DJ", dj, 35 * K, True),
+        ("Lighting", lights, 25 * K, False),
+        ("Miscellaneous", None, 15 * K, True),
+    ]:
+        txn(
+            kind="expense",
+            amount_paise=amt,
+            category_id=cats[cat],
+            vendor_id=v,
+            event_id=ev_hyatt,
+            txn_date=d(-3),
+            **({"payment_method": "upi"} if paid else {"upfront_paid_paise": 0}),
+        )
+    txn(
+        kind="payment_in",
+        amount_paise=3 * L,
+        client_id=hyatt,
+        event_id=ev_hyatt,
+        payment_method="bank_transfer",
+        reference="UTR HDFC 0412",
+        txn_date=d(-2),
+        allocations=[AllocationIn(target_txn_id=hyatt_bill, amount_paise=3 * L)],
+    )
 
     # ---- 5. Completed birthday
     ev_bday = event(

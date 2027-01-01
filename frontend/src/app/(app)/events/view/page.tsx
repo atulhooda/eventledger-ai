@@ -1,12 +1,12 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, ClipboardList, FileText, Pencil, Trash2, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, BookCheck, ClipboardList, FileText, Pencil, Trash2, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { api } from "@/lib/api";
-import { clientHref, recordIdParam } from "@/lib/routes";
+import { clientHref, closingHref, recordIdParam } from "@/lib/routes";
 import { fmt, tEnum } from "@/i18n/dict";
 import { formatCompact, formatDate, formatINR, pct } from "@/lib/format";
 import { useCan, useSession } from "@/lib/session";
@@ -181,6 +181,9 @@ function EventWorkspace({ id }: { id: string }) {
             </Button>
             <Button variant="secondary" onClick={() => router.push(`/work-orders/new?${docQs}`)}>
               <ClipboardList className="size-4" /> {t("doc.newWorkOrder")}
+            </Button>
+            <Button variant="secondary" onClick={() => router.push(closingHref(ev.id))}>
+              <BookCheck className="size-4" /> {t("close.open")}
             </Button>
           </>
         )}
