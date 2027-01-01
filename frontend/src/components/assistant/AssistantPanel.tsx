@@ -67,7 +67,7 @@ export function AssistantPanel({ variant, onClose }: { variant: "drawer" | "page
           <div className="min-w-0">
             <div className="truncate text-[15.5px] font-bold tracking-tight">{t("ai.title")}</div>
             <div className="truncate font-mono text-[10.5px] uppercase tracking-[0.2em] text-muted">
-              {a.status ? (a.status.llm === "gemini" ? a.status.llm_model : t("ai.usage.basic")) : "…"}
+              {a.status ? (a.status.llm !== "offline" ? a.status.llm_model : t("ai.usage.basic")) : "…"}
             </div>
           </div>
         </div>

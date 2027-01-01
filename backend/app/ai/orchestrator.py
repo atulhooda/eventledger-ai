@@ -4,7 +4,7 @@ Safety properties enforced here, not in the prompt:
 * the model only sees registered tools for the user's role, and none of them confirm;
 * a "yes" confirms exactly the drafts (and versions) presented in the previous reply, and only
   when that whole reply is a plain yes ("haan but 30 hazaar" is a change, not a yes);
-* if Gemini fails before doing anything, the offline parser answers instead (labelled);
+* if the model fails before doing anything, the offline parser answers instead (labelled);
 * every outcome reported as "saved" comes from the backend's confirm result.
 """
 
@@ -21,10 +21,11 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.ai import drafts, offline, tools, usage
-from app.ai.llm import GeminiProvider, LlmError, Provider, function_response_content
+from app.ai.llm import LlmError, Provider, configured_provider, function_response_content
 from app.ai.matching import _core, phonetic
 from app.ai.normalize import classify_reply
 from app.ai.prompts import system_prompt
+from app.ai.said import Said
 from app.core.auth import OrgContext
 from app.core.config import get_settings
 from app.core.dates import IST, today_ist
@@ -58,7 +59,7 @@ class TurnInput:
 
 @dataclass
 class Providers:
-    """Injected in tests; production builds Gemini when configured."""
+    """Injected in tests; production builds the configured one."""
 
     llm: Provider | None = None
     allow_offline: bool = True
@@ -314,6 +315,17 @@ def _history(db: Session, conv: AiConversation, turns: int) -> list[dict[str, An
     return out
 
 
+def _recent_user_texts(db: Session, conv: AiConversation, n: int = 6) -> list[str]:
+    return list(
+        db.scalars(
+            select(AiMessage.text)
+            .where(AiMessage.conversation_id == conv.id, AiMessage.role == "user")
+            .order_by(AiMessage.seq.desc())
+            .limit(n)
+        ).all()
+    )
+
+
 def _clip(result: dict[str, Any]) -> dict[str, Any]:
     s = json.dumps(result, ensure_ascii=False, default=str)
     if len(s) <= MAX_TOOL_RESULT_CHARS:
@@ -339,7 +351,7 @@ def _fold(db: Session, conv: AiConversation, provider: Provider | None, turns: i
         ).all()
     )
     transcript = "\n".join(f"{m.role}: {m.text[:300]}" for m in old)
-    if provider is not None and getattr(provider, "name", "") == "gemini":
+    if provider is not None:
         try:
             res = provider.generate(
                 system="Summarise this conversation in at most 3 short sentences. Keep names "
@@ -577,9 +589,7 @@ def _llm_turn(
     turn: tools.Turn,
 ) -> tuple[str, list[dict[str, Any]], str, bool]:
     s = get_settings()
-    primary: Provider | None = providers.llm
-    if primary is None and s.llm_configured:
-        primary = GeminiProvider(s)
+    primary: Provider | None = providers.llm or configured_provider(s)
     use: Provider = primary or _offline_provider(db, ctx, conv, inp)
     fallback = False
     batch = uuid.uuid4() if mode == "daily" else None
@@ -591,6 +601,11 @@ def _llm_turn(
         source="daily" if mode == "daily" else "chat",
         batch_id=batch,
         turn=turn,
+        said=Said(
+            text,
+            _recent_user_texts(db, conv),
+            lambda: [e.name for _, e in offline.spot(text, _lexicon(db, ctx), ("vendor",))],
+        ),
     )
     user_content = {"role": "user", "parts": [{"text": text}]}
 
@@ -598,6 +613,7 @@ def _llm_turn(
         is_offline = getattr(provider, "name", "") == "offline"
         if is_offline:
             tc.default_event_id = inp.page_event_id
+            tc.said = None  # the offline parser already works from the words themselves
         system = _context(db, ctx, conv, inp, mode, lang)
         history = [] if is_offline else _history(db, conv, s.ai_history_turns)
         this_turn: list[dict[str, Any]] = [user_content]
@@ -655,6 +671,6 @@ def _llm_turn(
         reply = f"{reply}\n{say(lang, 'fallback')}"
     if not reply.strip():
         reply = offline.compose_reply([], text) or "…"
-    if getattr(use, "name", "") == "gemini":
+    if getattr(use, "name", "") != "offline":
         _fold(db, conv, use, s.ai_history_turns)
     return reply, contents, use.name, fallback

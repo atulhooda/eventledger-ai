@@ -253,6 +253,98 @@ UNITS.update(
     }
 )  # fmt: skip
 
+# Every romanized Hindi number 11-99 in its common spellings. A number missing here leaves an
+# amount unchecked ("tera" and "bara" are everyday words, so they stay out), which is how "adtees hazaar" reached a draft as 78,000.
+_ROMAN_HINDI = """
+11 gyarah gyara gyaarah igyarah
+12 barah baarah
+13 terah teraah
+14 chaudah chauda chowdah
+15 pandrah pandra pandhrah
+16 solah sola
+17 satrah satra sattrah
+18 atharah athara atthara attharah
+19 unnis unnees unees
+20 bees
+21 ikkis ikkees ikis
+22 bais baees baais
+23 teis teees
+24 chaubis chaubees chobis
+25 pachees pachis pachchees
+26 chhabbis chabbis chhabbees
+27 sattais satais sattaees
+28 atthais athais atthaees
+29 untis unttis untees
+31 ikattis ikatis ikattees iktees
+32 battis batis battees
+33 taintis tetis taintees
+34 chauntis chautis chauntees
+35 paintis paintees
+36 chhattis chattis chhattees
+37 saintis saintees
+38 adtis adtees artis artees
+39 untalis unchalis untalees
+41 iktalis iktalees
+42 bayalis bayalees byalis
+43 taintalis tentalis taintalees
+44 chauvalis chavalis chauwalis chauvalees
+45 paintalis paintalees
+46 chhiyalis chiyalis chhiyalees
+47 saintalis saintalees
+48 adtalis adtalees artalis
+49 unchas unanchas
+51 ikyavan ikyawan
+52 bavan bawan baavan
+53 tirpan tirepan
+54 chauvan chauwan
+55 pachpan
+56 chhappan chappan
+57 sattavan satavan sattawan
+58 atthavan athavan atthawan
+59 unsath
+61 iksath
+62 basath baasath
+63 tirsath tiresath
+64 chaunsath chausath
+65 painsath
+66 chhiyasath chiyasath
+67 sadsath sarsath
+68 adsath arsath
+69 unhattar
+71 ikhattar
+72 bahattar
+73 tihattar
+74 chauhattar
+75 pachhattar pachattar pichattar pachhatar
+76 chhihattar chihattar
+77 satattar satahattar
+78 athattar athahattar
+79 unasi unyasi
+81 ikyasi
+82 bayasi
+83 tirasi
+84 chaurasi
+85 pachasi pachchasi
+86 chhiyasi chiyasi
+87 sattasi satasi
+88 atthasi athasi
+89 navasi nawasi
+91 ikyanve ikyanbe
+92 banve baanve banbe
+93 tiranve tiranbe
+94 chauranve chauranbe
+95 pachanve pichanve pachanbe
+96 chhiyanve chiyanve
+97 sattanve sattanbe
+98 atthanve athanve
+99 ninyanve ninyanbe
+"""
+for _line in _ROMAN_HINDI.split("\n"):
+    if _line:
+        _n, *_spellings = _line.split()
+        for _w in _spellings:
+            UNITS.setdefault(_w, int(_n))
+
 # Words that are numbers only in some contexts and are too risky to read alone.
 _AMBIGUOUS_ALONE = {"do", "sat", "che", "tin", "das", "ath", "sath", "ek", "bis", "tis"}
 
@@ -342,6 +434,7 @@ def find_amounts(text: str) -> list[Amount]:
     """
     toks = tokens(text)
     found: list[Amount] = []
+    ends: set[int] = set()  # where a complete amount stopped
     i = 0
     while i < len(toks):
         start = i
@@ -367,6 +460,8 @@ def find_amounts(text: str) -> list[Amount]:
                 n = Fraction(UNITS[tok])
             if n is not None:
                 if bare:  # "2 3" – two separate numbers
+                    break
+                if total and nxt in NOT_MONEY_AFTER:  # "dhai lakh, 200 guests"
                     break
                 current = (current or Fraction(0)) + n + modifier
                 modifier = Fraction(0)
@@ -396,12 +491,16 @@ def find_amounts(text: str) -> list[Amount]:
             break
         value = total + (current or Fraction(0))
         before = toks[start - 1] if start else ""
+        # "unnees hazaar paanch sau" with "unnees" unknown would read as 500. A scale word with
+        # no number in front means part of the amount was missed, so report no amount at all.
+        fragment = before in BIG and len(before) > 1 and start not in ends
         after = toks[i] if i < len(toks) else ""
         plain = not (saw_scale or saw_currency)
         not_money = plain and (
             value < 10 or after in NOT_MONEY_AFTER or after in MONTHS or before in MONTHS
         )
-        if saw_number and value > 0 and not not_money:
+        if saw_number and value > 0 and not not_money and not fragment:
+            ends.add(i)
             paise = value * 100
             found.append(
                 Amount(
@@ -414,6 +513,13 @@ def find_amounts(text: str) -> list[Amount]:
         if i == start:
             i += 1
     return found
+
+
+def has_unread_amount(text: str) -> bool:
+    """A scale word ("… hazaar") whose number was not understood."""
+    toks = tokens(text)
+    covered = {i for a in find_amounts(text) for i in range(a.start, a.end)}
+    return any(t in BIG and len(t) > 1 and i not in covered for i, t in enumerate(toks))
 
 
 def parse_amount(text: str) -> int | None:

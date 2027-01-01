@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.ai import drafts, matching
 from app.ai.fmt import day, inr
+from app.ai.said import Said
 from app.core.auth import OrgContext, Permission
 from app.core.dates import add_months, fy_end, fy_start, month_start, today_ist
 from app.core.errors import AppError
@@ -62,6 +63,8 @@ class ToolCtx:
     batch_id: uuid.UUID | None
     turn: Turn
     default_event_id: uuid.UUID | None = None  # offline parser only
+    said: Said | None = None  # the user's words, to check the model against
+    side_checked: bool = False
 
 
 @dataclass
@@ -918,8 +921,20 @@ def _new_draft(tc: ToolCtx, kind: str, payload: dict[str, Any]) -> dict[str, Any
     drafts.TxnArgs, Permission.WRITE_TXN, "draft",
 )  # fmt: skip
 def draft_transaction(tc: ToolCtx, a: drafts.TxnArgs) -> dict[str, Any]:
+    if (
+        tc.said is not None
+        and not tc.side_checked
+        and (problem := drafts.wrong_side(tc.db, tc.ctx, a, tc.said))
+    ):
+        tc.side_checked = True  # once a turn: if the model insists, the user decides
+        return {"error": problem}
     p = drafts.build_txn(
-        tc.db, tc.ctx, a, prefer_event_id=tc.page_event_id, default_event_id=tc.default_event_id
+        tc.db,
+        tc.ctx,
+        a,
+        prefer_event_id=tc.page_event_id,
+        default_event_id=tc.default_event_id,
+        said=tc.said,
     )
     return _new_draft(tc, "transaction", p)
 
@@ -932,7 +947,7 @@ def draft_transaction(tc: ToolCtx, a: drafts.TxnArgs) -> dict[str, Any]:
     "draft",
 )
 def draft_event(tc: ToolCtx, a: drafts.EventArgs) -> dict[str, Any]:
-    return _new_draft(tc, "event_create", drafts.build_event(tc.db, tc.ctx, a))
+    return _new_draft(tc, "event_create", drafts.build_event(tc.db, tc.ctx, a, tc.said))
 
 
 @tool(
@@ -943,7 +958,7 @@ def draft_event(tc: ToolCtx, a: drafts.EventArgs) -> dict[str, Any]:
     "draft",
 )
 def draft_event_update(tc: ToolCtx, a: drafts.EventUpdateArgs) -> dict[str, Any]:
-    return _new_draft(tc, "event_update", drafts.build_event_update(tc.db, tc.ctx, a))
+    return _new_draft(tc, "event_update", drafts.build_event_update(tc.db, tc.ctx, a, tc.said))
 
 
 @tool(
@@ -954,7 +969,7 @@ def draft_event_update(tc: ToolCtx, a: drafts.EventUpdateArgs) -> dict[str, Any]
     "draft",
 )
 def draft_budget(tc: ToolCtx, a: drafts.BudgetArgs) -> dict[str, Any]:
-    return _new_draft(tc, "budget", drafts.build_budget(tc.db, tc.ctx, a))
+    return _new_draft(tc, "budget", drafts.build_budget(tc.db, tc.ctx, a, tc.said))
 
 
 @tool(
@@ -986,7 +1001,7 @@ def draft_vendor(tc: ToolCtx, a: drafts.PartyArgs) -> dict[str, Any]:
     drafts.CorrectionArgs, Permission.REVERSE_TXN, "draft",
 )  # fmt: skip
 def draft_correction(tc: ToolCtx, a: drafts.CorrectionArgs) -> dict[str, Any]:
-    return _new_draft(tc, "correction", drafts.build_correction(tc.db, tc.ctx, a))
+    return _new_draft(tc, "correction", drafts.build_correction(tc.db, tc.ctx, a, tc.said))
 
 
 class UpdateDraftArgs(_A):
@@ -1002,7 +1017,7 @@ class UpdateDraftArgs(_A):
 )  # fmt: skip
 def update_draft(tc: ToolCtx, a: UpdateDraftArgs) -> dict[str, Any]:
     d = drafts.get_own(tc.db, tc.ctx, a.draft_id, lock=True)
-    drafts.apply_changes(tc.db, tc.ctx, d, a.changes)
+    drafts.apply_changes(tc.db, tc.ctx, d, a.changes, tc.said)
     return _remember(tc, d)
 
 

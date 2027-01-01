@@ -418,7 +418,7 @@ export type AiMode = "chat" | "daily" | "review";
 export type AiLanguage = "auto" | Lang;
 
 export interface AiStatus {
-  llm: "gemini" | "offline";
+  llm: "sarvam" | "gemini" | "offline";
   llm_model: string;
   speech: boolean;
   stt_model: string;

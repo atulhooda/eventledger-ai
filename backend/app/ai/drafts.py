@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.ai import matching
 from app.ai.fmt import day, inr
 from app.ai.normalize import parse_amount, parse_date
+from app.ai.said import Said, payment_date
 from app.core.auth import ROLE_PERMISSIONS, OrgContext, Permission
 from app.core.dates import IST, today_ist
 from app.core.errors import AppError, Conflict, Forbidden, NotFound, ValidationFailed
@@ -362,8 +363,11 @@ def build_txn(
     *,
     prefer_event_id: uuid.UUID | None = None,
     default_event_id: uuid.UUID | None = None,
+    said: Said | None = None,
 ) -> dict[str, Any]:
     today = today_ist()
+    if said is not None:
+        a = _vendor_payment_kind(db, ctx, a, said)
     p: dict[str, Any] = {"kind": a.kind, "_open": {}, "_notes": []}
     model_paise = to_paise(a.amount)
     spoken_paise = parse_amount(a.amount_spoken) if a.amount_spoken else None
@@ -382,7 +386,13 @@ def build_txn(
                 },
             }
         )
-    d = _iso(a.date) or (parse_date(a.date_spoken, today, "past") if a.date_spoken else None)
+    elif said is not None:
+        p["amount_paise"] = said.check_amount(p, "amount", p["amount_paise"], override=False)
+    # A day the user mentioned but the model dropped must not quietly become today.
+    heard_day = a.date_spoken or (said.now if said is not None and not a.date else None)
+    d = payment_date(
+        _iso(a.date), parse_date(heard_day, today, "past") if heard_day else None, today
+    )
     p["txn_date"] = (d or today).isoformat()
     p["due_date"] = (_iso(a.due_date) or None) and a.due_date
     p["payment_method"] = a.payment_method
@@ -417,9 +427,67 @@ def build_txn(
         _resolve_into(db, ctx, p, "to_account", "account", a.to_account)
     paid = to_paise(a.paid_now)
     if a.kind in ("expense", "income") and a.paid_now is not None:
+        if said is not None:  # "aadha diya" is arithmetic the words don't spell out: note only
+            paid = said.check_amount(p, "amount", paid, override=False)
         p["upfront_paid_paise"] = paid or 0
     p["as_advance"] = bool(a.as_advance)
     return p
+
+
+def wrong_side(db: Session, ctx: OrgContext, a: TxnArgs, said: Said) -> str | None:
+    """Tell the model when the person it named is on the other side of the books.
+
+    "ग्रँड लॉन्सला … दिला" (paid to a vendor) read as money received would flip the entry. Only
+    a name that fits a record on the other side, and none on its own side, counts.
+    """
+    ours = a.kind in ("payment_in", "income", "refund_out")
+    name = a.client if ours else a.vendor
+    if a.kind == "payment_in" and said.one_amount and (named := said.vendors()):
+        # The client may be filled in from the event, with the vendor who was named left out.
+        return (
+            f"The user named the vendor {named[0]}. Read the message again: if the money was paid "
+            f"TO {named[0]}, call again with vendor set and kind=expense (or payment_out with "
+            "as_advance=true if called an advance). If a client really did pay the business, make "
+            "the same call again."
+        )
+    if not name or a.kind == "transfer" or matching.is_role_phrase(name):
+        return None
+    hit: dict[str, dict[str, Any]] = {}
+    for side in ("client", "vendor"):
+        hit[side] = {"_open": {}, "_notes": []}
+        _resolve_into(db, ctx, hit[side], side, side, name, allow_new=True)
+    own, other = ("client", "vendor") if ours else ("vendor", "client")
+    if hit[own].get(f"{own}_id") or hit[own]["_open"] or not hit[other].get(f"{other}_id"):
+        return None
+    if ours:
+        return (
+            f"{name} is a vendor, not a client. Read the message again: money paid TO a vendor is "
+            "expense (or payment_out with as_advance=true if called an advance); money a vendor "
+            "gave back is refund_in. Call again with `vendor` set."
+        )
+    return (
+        f"{name} is a client, not a vendor. Read the message again: money received FROM a client "
+        "is payment_in; money given back to a client is refund_out. Call again with `client` set."
+    )
+
+
+def _vendor_payment_kind(db: Session, ctx: OrgContext, a: TxnArgs, said: Said) -> TxnArgs:
+    """Money paid to a vendor is an expense unless it settles a recorded bill or the user
+    called it an advance. A wrong "advance" would leave the cost out of profit and loss."""
+    if said.advance():
+        if a.kind == "expense" and a.as_advance:
+            return a.model_copy(update={"kind": "payment_out"})
+        return a
+    if a.kind != "payment_out":
+        return a
+    probe: dict[str, Any] = {"_open": {}, "_notes": []}
+    if a.vendor and matching.is_role_phrase(a.vendor):
+        _infer_vendor(db, ctx, probe, a.vendor)
+    else:
+        _resolve_into(db, ctx, probe, "vendor", "vendor", a.vendor, allow_new=True)
+    if _open_bills_for(db, ctx, probe, "expense"):
+        return a.model_copy(update={"as_advance": None})
+    return a.model_copy(update={"kind": "expense", "as_advance": None})
 
 
 # ---------------------------------------------------------------- evaluation
@@ -769,7 +837,10 @@ def _set_id(
     p.pop(f"new_{field}_name", None)
 
 
-def apply_changes(db: Session, ctx: OrgContext, d: AiDraft, ch: DraftChanges) -> AiDraft:
+def apply_changes(
+    db: Session, ctx: OrgContext, d: AiDraft, ch: DraftChanges, said: Said | None = None
+) -> AiDraft:
+    """`said` is given when the model asks for the change, not when the user edits the card."""
     if d.status not in OPEN_DRAFT:
         raise Conflict(f"This draft is already {d.status}")
     p = dict(d.payload)
@@ -787,8 +858,11 @@ def apply_changes(db: Session, ctx: OrgContext, d: AiDraft, ch: DraftChanges) ->
         elif ch.treat_as == "new_expense":
             p["treat_as"] = "new_expense"
         if "amount_paise" in data or "amount" in data:
+            was = p.get("amount_paise")
             p["amount_paise"] = ch.amount_paise or to_paise(ch.amount)
             p["_notes"] = [n for n in p["_notes"] if n.get("field") != "amount"]
+            if said is not None:
+                p["amount_paise"] = said.check_amount(p, "amount", p["amount_paise"], was)
         if ch.date:
             dd = _iso(ch.date) or parse_date(ch.date, today_ist(), "past")
             if dd:
@@ -826,16 +900,21 @@ def apply_changes(db: Session, ctx: OrgContext, d: AiDraft, ch: DraftChanges) ->
             p["payment_method"] = ch.payment_method
         if "paid_now_paise" in data or "paid_now" in data:
             v = ch.paid_now_paise if "paid_now_paise" in data else to_paise(ch.paid_now)
+            if said is not None:
+                v = said.check_amount(p, "amount", v, override=False)
             p["upfront_paid_paise"] = v
-        if "as_advance" in data:
+        if "as_advance" in data and (said is None or not ch.as_advance or said.advance()):
             p["as_advance"] = bool(ch.as_advance)
         if "description" in data:
             p["description"] = ch.description
     elif d.kind in ("event_create", "event_update"):
-        _apply_event_changes(db, ctx, p, ch, data)
+        _apply_event_changes(db, ctx, p, ch, data, said)
     elif d.kind == "budget":
         if data.get("amount") is not None or data.get("amount_paise"):
+            was = p.get("amount_paise")
             p["amount_paise"] = ch.amount_paise or to_paise(ch.amount)
+            if said is not None:
+                p["amount_paise"] = said.check_amount(p, "amount", p["amount_paise"], was)
         if ch.category_id:
             _set_id(db, ctx, p, "category", TransactionCategory, ch.category_id)
         elif ch.category:
@@ -846,7 +925,10 @@ def apply_changes(db: Session, ctx: OrgContext, d: AiDraft, ch: DraftChanges) ->
                 p[f] = data[f]
     elif d.kind == "correction":
         if "amount" in data or "amount_paise" in data:
+            was = p.get("amount_paise")
             p["amount_paise"] = ch.amount_paise or to_paise(ch.amount)
+            if said is not None:
+                p["amount_paise"] = said.check_amount(p, "amount", p["amount_paise"], was)
         if ch.description is not None:
             p["description"] = ch.description
     d.payload = p
@@ -856,8 +938,9 @@ def apply_changes(db: Session, ctx: OrgContext, d: AiDraft, ch: DraftChanges) ->
 
 
 def _apply_event_changes(
-    db: Session, ctx: OrgContext, p: dict[str, Any], ch: DraftChanges, data: dict[str, Any]
-) -> None:
+    db: Session, ctx: OrgContext, p: dict[str, Any], ch: DraftChanges, data: dict[str, Any],
+    said: Said | None = None,
+) -> None:  # fmt: skip
     target = p if p.get("_kind") != "update" else p.setdefault("changes", {})
     for f in ("name", "event_type", "status", "venue", "city", "guest_count"):
         if f in data:
@@ -869,9 +952,9 @@ def _apply_event_changes(
         if dd:
             target["start_date"] = dd.isoformat()
     if ch.budget is not None:
-        target["budget_paise"] = to_paise(ch.budget) or 0
+        target["budget_paise"] = _event_money(p, "budget", ch.budget, said)
     if ch.contract_value is not None:
-        target["contract_value_paise"] = to_paise(ch.contract_value) or 0
+        target["contract_value_paise"] = _event_money(p, "contract", ch.contract_value, said)
     if ch.client_id:
         _set_id(db, ctx, p, "client", Client, ch.client_id)
     elif ch.client:
@@ -895,7 +978,16 @@ def cancel(db: Session, ctx: OrgContext, d: AiDraft) -> AiDraft:
 # ---------------------------------------------------------------- builders for other kinds
 
 
-def build_event(db: Session, ctx: OrgContext, a: EventArgs) -> dict[str, Any]:
+def _event_money(p: dict[str, Any], fld: str, value: Any, said: Said | None) -> int:
+    paise = to_paise(value)
+    if said is not None:
+        paise = said.check_amount(p, fld, paise)
+    return paise or 0
+
+
+def build_event(
+    db: Session, ctx: OrgContext, a: EventArgs, said: Said | None = None
+) -> dict[str, Any]:
     p: dict[str, Any] = {"_kind": "create", "_open": {}, "_notes": [], "name": a.name.strip()}
     p["event_type"] = a.event_type or "other"
     p["status"] = a.status or "confirmed"
@@ -905,13 +997,15 @@ def build_event(db: Session, ctx: OrgContext, a: EventArgs) -> dict[str, Any]:
     p["start_date"] = dd.isoformat() if dd else None
     p["end_date"] = (_iso(a.end_date) or None) and a.end_date
     p["venue"], p["city"], p["guest_count"], p["notes"] = a.venue, a.city, a.guest_count, a.notes
-    p["budget_paise"] = to_paise(a.budget) or 0
-    p["contract_value_paise"] = to_paise(a.contract_value) or 0
+    p["budget_paise"] = _event_money(p, "budget", a.budget, said)
+    p["contract_value_paise"] = _event_money(p, "contract", a.contract_value, said)
     _resolve_into(db, ctx, p, "client", "client", a.client, allow_new=True)
     return p
 
 
-def build_event_update(db: Session, ctx: OrgContext, a: EventUpdateArgs) -> dict[str, Any]:
+def build_event_update(
+    db: Session, ctx: OrgContext, a: EventUpdateArgs, said: Said | None = None
+) -> dict[str, Any]:
     p: dict[str, Any] = {"_kind": "update", "_open": {}, "_notes": [], "changes": {}}
     _resolve_into(db, ctx, p, "event", "event", a.event)
     c = p["changes"]
@@ -926,14 +1020,17 @@ def build_event_update(db: Session, ctx: OrgContext, a: EventUpdateArgs) -> dict
     if a.end_date and _iso(a.end_date):
         c["end_date"] = a.end_date
     if a.budget is not None:
-        c["budget_paise"] = to_paise(a.budget) or 0
+        c["budget_paise"] = _event_money(p, "budget", a.budget, said)
     if a.contract_value is not None:
-        c["contract_value_paise"] = to_paise(a.contract_value) or 0
+        c["contract_value_paise"] = _event_money(p, "contract", a.contract_value, said)
     return p
 
 
-def build_budget(db: Session, ctx: OrgContext, a: BudgetArgs) -> dict[str, Any]:
-    p: dict[str, Any] = {"_open": {}, "_notes": [], "amount_paise": to_paise(a.amount)}
+def build_budget(
+    db: Session, ctx: OrgContext, a: BudgetArgs, said: Said | None = None
+) -> dict[str, Any]:
+    p: dict[str, Any] = {"_open": {}, "_notes": []}
+    p["amount_paise"] = _event_money(p, "amount", a.amount, said) or None
     _resolve_into(db, ctx, p, "event", "event", a.event)
     _resolve_into(db, ctx, p, "category", "category", a.category, category_kind="expense")
     return p
@@ -947,7 +1044,9 @@ def build_party(a: PartyArgs, vendor: bool) -> dict[str, Any]:
     return p
 
 
-def build_correction(db: Session, ctx: OrgContext, a: CorrectionArgs) -> dict[str, Any]:
+def build_correction(
+    db: Session, ctx: OrgContext, a: CorrectionArgs, said: Said | None = None
+) -> dict[str, Any]:
     t = get_in_org(db, Transaction, a.transaction_id, ctx, "Entry")
     p: dict[str, Any] = {
         "_open": {},
@@ -963,7 +1062,10 @@ def build_correction(db: Session, ctx: OrgContext, a: CorrectionArgs) -> dict[st
         },
     }
     if a.action == "correct":
-        p["amount_paise"] = to_paise(a.amount) or t.amount_paise
+        new = to_paise(a.amount)
+        if said is not None and new != t.amount_paise:
+            new = said.check_amount(p, "amount", new, t.amount_paise)
+        p["amount_paise"] = new or t.amount_paise
         dd = _iso(a.date) or (parse_date(a.date, today_ist(), "past") if a.date else None)
         p["txn_date"] = (dd or t.txn_date).isoformat()
         p["payment_method"] = a.payment_method or t.payment_method

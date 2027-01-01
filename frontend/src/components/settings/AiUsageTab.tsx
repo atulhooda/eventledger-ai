@@ -17,6 +17,8 @@ function inrMicro(micro: number): string {
 const OP_LABEL: Record<string, string> = {
   "sarvam:stt": "Speech → text (Sarvam)",
   "sarvam:tts": "Text → speech (Sarvam)",
+  "sarvam:llm": "AI model (Sarvam)",
+  "sarvam:vision": "Bill scanning (Sarvam)",
   "gemini:llm": "AI model (Gemini)",
   "gemini:vision": "Bill scanning (Gemini)",
   "offline:llm": "Basic mode (rules, free)",
@@ -58,7 +60,7 @@ export function AiUsageTab() {
             <div>
               <dt className="text-muted">{t("ai.usage.model")}</dt>
               <dd className={cn("font-semibold", s.llm === "offline" && "text-warn")}>
-                {s.llm === "gemini" ? s.llm_model : t("ai.usage.basic")}
+                {s.llm !== "offline" ? s.llm_model : t("ai.usage.basic")}
               </dd>
             </div>
             <div>
@@ -155,6 +157,14 @@ export function AiUsageTab() {
               <div className="flex justify-between gap-2">
                 <dt className="text-muted">Sarvam TTS</dt>
                 <dd className="num">₹{u.pricing.sarvam_tts_inr_per_1k_chars} / 1k chars</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-muted">Sarvam AI model input</dt>
+                <dd className="num">₹{u.pricing.sarvam_llm_input_inr_per_1m} / 1M tokens</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-muted">Sarvam AI model output</dt>
+                <dd className="num">₹{u.pricing.sarvam_llm_output_inr_per_1m} / 1M tokens</dd>
               </div>
               <div className="flex justify-between gap-2">
                 <dt className="text-muted">Gemini input</dt>

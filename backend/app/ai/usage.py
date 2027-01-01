@@ -27,6 +27,11 @@ def estimate_micro_inr(
         inr = Decimal(s.price_sarvam_stt_inr_per_min) * Decimal(audio_ms) / Decimal(60_000)
     elif provider == "sarvam" and operation == "tts":
         inr = Decimal(s.price_sarvam_tts_inr_per_1k_chars) * Decimal(chars) / Decimal(1000)
+    elif provider == "sarvam" and operation in ("llm", "vision"):
+        inr = (
+            Decimal(s.price_sarvam_llm_input_inr_per_1m) * Decimal(tin)
+            + Decimal(s.price_sarvam_llm_output_inr_per_1m) * Decimal(tout)
+        ) / MICRO
     elif provider == "gemini":
         usd = (
             Decimal(s.price_gemini_input_usd_per_1m) * Decimal(tin)
@@ -151,6 +156,8 @@ def summary(db: Session, ctx: OrgContext, date_from: date, date_to: date) -> dic
         "pricing": {
             "sarvam_stt_inr_per_min": get_settings().price_sarvam_stt_inr_per_min,
             "sarvam_tts_inr_per_1k_chars": get_settings().price_sarvam_tts_inr_per_1k_chars,
+            "sarvam_llm_input_inr_per_1m": get_settings().price_sarvam_llm_input_inr_per_1m,
+            "sarvam_llm_output_inr_per_1m": get_settings().price_sarvam_llm_output_inr_per_1m,
             "gemini_input_usd_per_1m": get_settings().price_gemini_input_usd_per_1m,
             "gemini_output_usd_per_1m": get_settings().price_gemini_output_usd_per_1m,
             "usd_to_inr": get_settings().usd_to_inr,

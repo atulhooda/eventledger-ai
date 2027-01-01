@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     sarvam_stt_model: str = "saaras:v4"
     sarvam_tts_model: str = "bulbul:v4-flash"
     sarvam_tts_speaker: str = ""
+    # Which model answers: auto = Sarvam when SARVAM_API_KEY is set, else Gemini, else basic mode.
+    llm_provider: Literal["auto", "sarvam", "gemini"] = "auto"
+    sarvam_llm_model: str = "glm5.3-flash"
+    sarvam_vision_model: str = ""  # receipts; empty = SARVAM_LLM_MODEL
+    sarvam_llm_reasoning_effort: Literal["", "low", "high", "max"] = "low"  # always reasons
+    sarvam_llm_max_tokens: int = 4000
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.8-flash"
 
@@ -54,8 +60,10 @@ class Settings(BaseSettings):
     # Provider pricing for the usage dashboard (configurable, never hardcoded in code).
     price_sarvam_stt_inr_per_min: str = "0.49"
     price_sarvam_tts_inr_per_1k_chars: str = "2.00"
-    price_gemini_input_usd_per_1m: str = "0.75"
-    price_gemini_output_usd_per_1m: str = "3.75"
+    price_sarvam_llm_input_inr_per_1m: str = "13.5"
+    price_sarvam_llm_output_inr_per_1m: str = "45"
+    price_gemini_input_usd_per_1m: str = "1.50"
+    price_gemini_output_usd_per_1m: str = "7.50"
     usd_to_inr: str = "88"
 
     # Receipts and other uploads. "local" is a development store on disk; use
@@ -134,8 +142,32 @@ class Settings(BaseSettings):
         return self
 
     @property
+    def llm_provider_name(self) -> Literal["sarvam", "gemini", "offline"]:
+        if self.llm_provider != "gemini" and self.sarvam_api_key.strip():
+            return "sarvam"
+        if self.llm_provider != "sarvam" and self.gemini_api_key.strip():
+            return "gemini"
+        return "offline"
+
+    @property
     def llm_configured(self) -> bool:
-        return bool(self.gemini_api_key.strip())
+        return self.llm_provider_name != "offline"
+
+    @property
+    def llm_model(self) -> str:
+        return {
+            "sarvam": self.sarvam_llm_model,
+            "gemini": self.gemini_model,
+            "offline": "rules-v1",
+        }[self.llm_provider_name]
+
+    @property
+    def llm_vision_model(self) -> str:
+        return {
+            "sarvam": self.sarvam_vision_model,
+            "gemini": self.gemini_vision_model,
+            "offline": "",
+        }[self.llm_provider_name]
 
     @property
     def speech_configured(self) -> bool:
