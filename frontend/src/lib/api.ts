@@ -35,6 +35,13 @@ import type {
   TxnInput,
   TxnPage,
   Vendor,
+  ClientDoc,
+  DocInput,
+  DocKind,
+  DocStatus,
+  DocSummary,
+  ExpenditureLine,
+  TxnAttachment,
 } from "./types";
 
 /**
@@ -404,4 +411,26 @@ export const api = {
     dailyReview: (on?: string) => get<AiDailyReview>("/ai/daily-review", { on }),
     usage: (q?: { date_from?: string; date_to?: string }) => get<AiUsage>("/ai/usage", q),
   },
+
+  // Transaction attachments (screenshots, bills). Work without the AI.
+  attachToTxn: (txnId: string, file: File) => {
+    const f = new FormData();
+    f.append("file", file, file.name);
+    return postForm<TxnAttachment>(apiPath`/transactions/${txnId}/attachments`, f);
+  },
+  detachFromTxn: (txnId: string, docId: string) => del(apiPath`/transactions/${txnId}/attachments/${docId}`),
+
+  // Quotations & work orders (documents only; never posted to the books).
+  documents: (q?: { kind?: DocKind; status?: DocStatus; client_id?: string; event_id?: string }) =>
+    get<DocSummary[]>("/documents", q),
+  document: (id: string) => get<ClientDoc>(apiPath`/documents/${id}`),
+  createDocument: (b: DocInput, idemKey: string) => post<ClientDoc>("/documents", b, { "Idempotency-Key": idemKey }),
+  patchDocument: (id: string, b: Partial<DocInput> & { clear_event?: boolean; clear_client?: boolean; clear_valid_until?: boolean }) =>
+    patch<ClientDoc>(apiPath`/documents/${id}`, b),
+  setDocumentStatus: (id: string, status: DocStatus, applyToEvent = false) =>
+    post<ClientDoc>(apiPath`/documents/${id}/status`, { status, apply_to_event: applyToEvent }),
+  duplicateDocument: (id: string, kind?: DocKind) => post<ClientDoc>(apiPath`/documents/${id}/duplicate`, kind ? { kind } : {}),
+  deleteDocument: (id: string) => del(apiPath`/documents/${id}`),
+  expenditureLines: (eventId: string, group: "category" | "item") =>
+    get<ExpenditureLine[]>(apiPath`/events/${eventId}/expenditure-lines`, { group }),
 };

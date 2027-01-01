@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Pencil, Trash2, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, ClipboardList, FileText, Pencil, Trash2, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
@@ -29,6 +29,7 @@ import {
 import { TxnRow } from "@/components/transactions/TxnRow";
 import { BudgetSection } from "@/components/events/BudgetEditor";
 import { TaskList } from "@/components/events/TaskList";
+import { DocTable } from "@/components/documents/DocList";
 import { StatusBadge, statusLabel } from "@/components/events/status";
 
 export default function EventWorkspacePage() {
@@ -56,6 +57,10 @@ function EventWorkspace({ id }: { id: string }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const q = useQuery({ queryKey: ["event", orgId, id], queryFn: () => api.event(id) });
+  const docs = useQuery({
+    queryKey: ["documents", orgId, "event", id],
+    queryFn: () => api.documents({ event_id: id }),
+  });
   const txns = useQuery({
     queryKey: ["transactions", orgId, { event_id: id }],
     queryFn: () => api.transactions({ event_id: id, limit: 100 }),
@@ -100,6 +105,7 @@ function EventWorkspace({ id }: { id: string }) {
   const ev = q.data;
   const f = ev.financials!;
   const preset = { event_id: ev.id, client_id: ev.client_id ?? undefined };
+  const docQs = new URLSearchParams({ event_id: ev.id, ...(ev.client_id ? { client_id: ev.client_id } : {}) }).toString();
 
   return (
     <div>
@@ -168,6 +174,16 @@ function EventWorkspace({ id }: { id: string }) {
         <Button variant="secondary" onClick={() => entry.openTxn("payment_out", { event_id: ev.id })}>
           <ArrowUpRight className="size-4" /> {t("action.makePayment")}
         </Button>
+        {can.writeTxn && (
+          <>
+            <Button variant="secondary" onClick={() => router.push(`/quotations/new?${docQs}`)}>
+              <FileText className="size-4" /> {t("doc.newQuotation")}
+            </Button>
+            <Button variant="secondary" onClick={() => router.push(`/work-orders/new?${docQs}`)}>
+              <ClipboardList className="size-4" /> {t("doc.newWorkOrder")}
+            </Button>
+          </>
+        )}
       </div>
 
       {/* Profit picture (from the books) */}
@@ -258,6 +274,20 @@ function EventWorkspace({ id }: { id: string }) {
 
         <div className="space-y-6">
           <TaskList eventId={ev.id} tasks={ev.tasks} canEdit={can.manageEvents} />
+          <Card className="overflow-hidden">
+            <div className="px-6 pt-6">
+              <Label>{t("doc.eventDocs")}</Label>
+            </div>
+            {!docs.data ? (
+              <Skeleton className="m-6 h-20" />
+            ) : docs.data.length ? (
+              <div className="mt-3">
+                <DocTable docs={docs.data} compact />
+              </div>
+            ) : (
+              <p className="px-6 pb-6 pt-3 text-[14px] text-muted">{t("doc.noEventDocs")}</p>
+            )}
+          </Card>
           <Card className="p-6">
             <Label>{t("common.details")}</Label>
             <dl className="mt-4 divide-y divide-line text-[14.5px]">

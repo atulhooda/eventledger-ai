@@ -594,3 +594,96 @@ export interface AiUsage {
   daily: { date: string; cost_micro_inr: number; requests: number }[];
   pricing: Record<string, string>;
 }
+
+// ---------------------------------------------------------------- quotations & work orders
+
+export type DocKind = "quotation" | "work_order";
+export type DocStatus = "draft" | "sent" | "accepted" | "rejected";
+export const DOC_STATUSES: DocStatus[] = ["draft", "sent", "accepted", "rejected"];
+
+export interface DocLineInput {
+  description: string;
+  category?: string | null;
+  quantity: number | string;
+  rate_paise: number;
+  gst_rate_bp: number;
+}
+
+export interface DocLine {
+  id: string;
+  line_no: number;
+  description: string;
+  category: string | null;
+  quantity: number;
+  rate_paise: number;
+  amount_paise: number;
+  gst_rate_bp: number;
+  tax_paise: number;
+}
+
+export interface DocSummary {
+  id: string;
+  kind: DocKind;
+  number: string;
+  status: DocStatus;
+  client_id: string | null;
+  client_name: string | null;
+  event_id: string | null;
+  event_name: string | null;
+  doc_date: string;
+  valid_until: string | null;
+  title: string | null;
+  subtotal_paise: number;
+  tax_paise: number;
+  total_paise: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocParty {
+  name: string;
+  company?: string | null;
+  legal_name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  gstin?: string | null;
+}
+
+export interface ClientDoc extends DocSummary {
+  notes: string | null;
+  terms: string | null;
+  lines: DocLine[];
+  business: DocParty;
+  client: DocParty | null;
+  received_paise: number | null;
+}
+
+export interface DocInput {
+  kind: DocKind;
+  client_id?: string | null;
+  event_id?: string | null;
+  doc_date?: string | null;
+  valid_until?: string | null;
+  title?: string | null;
+  notes?: string | null;
+  terms?: string | null;
+  lines: DocLineInput[];
+}
+
+export interface ExpenditureLine {
+  description: string;
+  category: string | null;
+  quantity: number;
+  rate_paise: number;
+  gst_rate_bp: number;
+}
+
+export interface TxnAttachment {
+  id: string;
+  filename: string;
+  content_type: string;
+  duplicate?: boolean;
+}

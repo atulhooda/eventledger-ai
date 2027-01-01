@@ -8,8 +8,10 @@ import {
   ArrowUpRight,
   Bell,
   CalendarDays,
+  ClipboardList,
   ChevronsLeft,
   ChevronsRight,
+  FileText,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -45,6 +47,8 @@ const NAV: { href: string; key: Key; icon: typeof LayoutDashboard }[] = [
   { href: "/events", key: "nav.events", icon: PartyPopper },
   { href: "/clients", key: "nav.clients", icon: Users },
   { href: "/vendors", key: "nav.vendors", icon: Store },
+  { href: "/quotations", key: "nav.quotations", icon: FileText },
+  { href: "/work-orders", key: "nav.workOrders", icon: ClipboardList },
   { href: "/calendar", key: "nav.calendar", icon: CalendarDays },
   { href: "/reports", key: "nav.reports", icon: TrendingUp },
   { href: "/settings", key: "nav.settings", icon: Settings },
@@ -367,7 +371,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen">
       <div
-        className={cn("sticky top-0 z-40 hidden h-screen shrink-0 lg:block", collapsed && "w-[76px]")}
+        className={cn("no-print sticky top-0 z-40 hidden h-screen shrink-0 lg:block", collapsed && "w-[76px]")}
         onMouseEnter={collapsed ? hoverIn : undefined}
         onMouseLeave={collapsed ? hoverOut : undefined}
       >

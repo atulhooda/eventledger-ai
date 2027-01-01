@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Paperclip } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api, ApiError, newIdempotencyKey } from "@/lib/api";
 import { fmt } from "@/i18n/dict";
@@ -114,6 +114,7 @@ export function TxnDialog({
   );
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [file, setFile] = useState<File | null>(null);
   const correcting = editing?.status === "confirmed";
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((p) => ({ ...p, [k]: v }));
@@ -221,6 +222,13 @@ export function TxnDialog({
       return api.createTransaction(body, `${idem}:${status}`);
     },
     onSuccess: async (t) => {
+      if (file) {
+        try {
+          await api.attachToTxn(t.id, file);
+        } catch (e) {
+          toast(fmt(tr("att.failed"), { msg: e instanceof Error ? e.message : "" }), "neg");
+        }
+      }
       await invalidate();
       toast(
         t.status === "draft"
@@ -500,6 +508,20 @@ export function TxnDialog({
 
         <Field label={tr("common.date")}>
           <Input type="date" value={f.date} max="2100-12-31" onChange={(e) => set("date", e.target.value)} />
+        </Field>
+
+        <Field label={tr("att.optional")}>
+          <label className="flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line-strong bg-card px-3 text-[14px] text-ink-2 hover:bg-card-soft">
+            <Paperclip className="size-4 shrink-0 text-muted" />
+            <span className="min-w-0 flex-1 truncate">{file ? file.name : tr("att.pick")}</span>
+            {file && <span className="text-[13px] font-semibold text-brand">{tr("att.change")}</span>}
+            <input
+              type="file"
+              accept="image/*,application/pdf"
+              className="sr-only"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+          </label>
         </Field>
 
         <Field label={tr("txn.whatFor")} hint={tr("txn.whatForHint")}>

@@ -9,7 +9,16 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import OrgContext
 from app.core.errors import Conflict
-from app.models import Account, Client, Event, JournalEntry, JournalLine, Transaction, Vendor
+from app.models import (
+    Account,
+    Client,
+    ClientDocument,
+    Event,
+    JournalEntry,
+    JournalLine,
+    Transaction,
+    Vendor,
+)
 from app.schemas.core import ClientIn, ClientOut, Statement, StatementRow, VendorIn, VendorOut
 from app.services.common import audit, snapshot
 from app.services.transactions import KIND_LABEL
@@ -143,6 +152,14 @@ def delete_party(db: Session, ctx: OrgContext, obj: Client | Vendor) -> None:
     if isinstance(obj, Client):
         used = (used or 0) + (
             db.scalar(select(func.count()).select_from(Event).where(Event.client_id == obj.id)) or 0
+        )
+        used += (
+            db.scalar(
+                select(func.count())
+                .select_from(ClientDocument)
+                .where(ClientDocument.client_id == obj.id)
+            )
+            or 0
         )
     if used:
         raise Conflict("This record has history. Archive it instead of deleting.")

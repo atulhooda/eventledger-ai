@@ -33,7 +33,7 @@ def list_events(
     group: str | None = None,
     q: str | None = None,
     client_id: uuid.UUID | None = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> list[EventOut]:
     """group: pipeline | active | completed | cancelled"""
     stmt = select(Event).where(Event.org_id == ctx.org_id)
@@ -62,13 +62,15 @@ def list_events(
 def create_event(
     body: EventIn,
     ctx: OrgContext = require(Permission.MANAGE_EVENTS),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> EventDetail:
     return svc.detail(db, ctx, svc.create(db, ctx, body))
 
 
 @router.get("/{event_id}", response_model=EventDetail)
-def get_event(event_id: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db)) -> EventDetail:
+def get_event(
+    event_id: uuid.UUID, ctx: Ctx, db: Session = Depends(get_db, scope="function")
+) -> EventDetail:
     return svc.detail(db, ctx, get_in_org(db, Event, event_id, ctx, "Event"))
 
 
@@ -77,7 +79,7 @@ def patch_event(
     event_id: uuid.UUID,
     body: EventPatch,
     ctx: OrgContext = require(Permission.MANAGE_EVENTS),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> EventDetail:
     ev = svc.update(db, ctx, get_in_org(db, Event, event_id, ctx, "Event"), body)
     return svc.detail(db, ctx, ev)
@@ -87,7 +89,7 @@ def patch_event(
 def delete_event(
     event_id: uuid.UUID,
     ctx: OrgContext = require(Permission.MANAGE_EVENTS),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     svc.delete(db, ctx, get_in_org(db, Event, event_id, ctx, "Event"))
 
@@ -102,7 +104,7 @@ def put_budgets(
     event_id: uuid.UUID,
     body: BudgetsIn,
     ctx: OrgContext = require(Permission.MANAGE_EVENTS),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> EventDetail:
     ev = get_in_org(db, Event, event_id, ctx, "Event")
     svc.set_budgets(db, ctx, ev, body.lines, body.sync_total)
@@ -114,7 +116,7 @@ def add_task(
     event_id: uuid.UUID,
     body: TaskIn,
     ctx: OrgContext = require(Permission.MANAGE_EVENTS),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> EventTask:
     return svc.add_task(db, ctx, get_in_org(db, Event, event_id, ctx, "Event"), body)
 
@@ -131,7 +133,7 @@ def patch_task(
     task_id: uuid.UUID,
     body: TaskPatch,
     ctx: OrgContext = require(Permission.MANAGE_EVENTS),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> EventTask:
     return svc.update_task(db, ctx, _task(db, ctx, task_id), body)
 
@@ -140,6 +142,6 @@ def patch_task(
 def delete_task(
     task_id: uuid.UUID,
     ctx: OrgContext = require(Permission.MANAGE_EVENTS),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     db.delete(_task(db, ctx, task_id))

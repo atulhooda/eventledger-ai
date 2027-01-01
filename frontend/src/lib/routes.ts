@@ -13,6 +13,10 @@ export const eventHref = (id: string) => detailHref("events", id);
 export const clientHref = (id: string) => detailHref("clients", id);
 export const vendorHref = (id: string) => detailHref("vendors", id);
 
+/** Quotations and work orders follow the same pattern: /quotations/view?id=<uuid>. */
+export const docHref = (kind: "quotation" | "work_order", id: string) =>
+  `/${kind === "quotation" ? "quotations" : "work-orders"}/view?id=${encodeURIComponent(id)}`;
+
 const LEGACY_DETAIL = /^\/(events|clients|vendors)\/([^/?#]+)\/?(?:\?([^#]*))?$/;
 
 /**

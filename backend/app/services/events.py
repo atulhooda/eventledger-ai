@@ -5,7 +5,7 @@ from collections import defaultdict
 from typing import Literal
 
 from sqlalchemy import case, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.core.auth import OrgContext
 from app.core.errors import Conflict, ValidationFailed
@@ -15,6 +15,7 @@ from app.models import (
     Event,
     EventBudget,
     EventTask,
+    JournalEntry,
     JournalLine,
     Transaction,
     TransactionCategory,
@@ -34,6 +35,9 @@ from app.schemas.core import (
 from app.services.common import audit, get_in_org, snapshot
 
 WARN_BP = 8000  # warn at 80% of budget
+
+
+_Reversal = aliased(JournalEntry)
 
 
 def _alert(used_bp: int | None) -> Literal["none", "warning", "over"]:
@@ -70,7 +74,19 @@ def financials(
             func.sum(case((JournalLine.client_id.is_not(None), JournalLine.credit_paise), else_=0)),
         )
         .join(Account, Account.id == JournalLine.account_id)
-        .where(JournalLine.org_id == org_id, JournalLine.event_id.in_(ids))
+        .join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
+        .where(
+            JournalLine.org_id == org_id,
+            JournalLine.event_id.in_(ids),
+            # An entry and its reversal cancel out. Leave both out, so an undone cash expense
+            # doesn't show up as money received (or paid) for the event.
+            JournalEntry.reversal_of_id.is_(None),
+            JournalEntry.id.not_in(
+                select(_Reversal.reversal_of_id).where(
+                    _Reversal.org_id == org_id, _Reversal.reversal_of_id.is_not(None)
+                )
+            ),
+        )
         .group_by(JournalLine.event_id, Account.type, Account.system_key, Account.is_money_account)
     ).all()
     agg: dict[uuid.UUID, dict[str, int]] = defaultdict(lambda: defaultdict(int))

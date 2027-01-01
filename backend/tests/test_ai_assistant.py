@@ -714,3 +714,33 @@ def test_daily_review_is_deterministic(api: Api) -> None:
             event_id=ids["Sharma Wedding"])  # fmt: skip
     rev = api.get("/ai/daily-review")
     assert rev["expenses"]["total_paise"] == 10 * K and rev["expenses"]["count"] == 1
+
+
+def test_payment_screenshot_received_becomes_money_in_not_expense(
+    api: Api, use_llm: Callable[[Any], None]
+) -> None:
+    ids = seed(api)
+    extracted = {
+        "document_type": "payment_screenshot",
+        "direction": "money_in",
+        "counterparty_name": "Rahul Sharma",
+        "reference": "UTR 4471 2290 1185",
+        "total_amount": 50000,
+        "invoice_date": "2026-12-05",
+        "payment_method": "upi",
+        "line_items": [],
+        "uncertain_fields": [],
+    }
+    use_llm(Scripted([json.dumps(extracted)]))
+    r = api.c.post(
+        "/api/v1/ai/receipts",
+        headers=api.h(),
+        files={"file": ("gpay.png", PNG, "image/png")},
+        data={"event_id": ids["Sharma Wedding"]},
+    )
+    assert r.status_code == 201, r.text
+    p = r.json()["draft"]["payload"]
+    assert p["kind"] == "payment_in" and p["amount_paise"] == 50_000 * 100
+    assert p["client_id"] == ids["Rahul Sharma"] and p["event_id"] == ids["Sharma Wedding"]
+    assert "UTR 4471" in (p.get("description") or "")
+    assert api.get("/transactions")["total"] == 0  # still only a draft

@@ -123,7 +123,7 @@ def _password_session_user(db: Session, token: str) -> User:
 
 def get_current_user(
     authorization: Annotated[str | None, Header()] = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> User:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise Unauthorized("Missing bearer token")
@@ -168,7 +168,7 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 def get_org_context(
     user: CurrentUser,
     x_org_id: Annotated[str | None, Header()] = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> OrgContext:
     if not x_org_id:
         raise Forbidden("Select a business first (missing X-Org-Id)")

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import { appHref, clientHref, eventHref, eventIdOnPage, isUuid, recordIdParam, vendorHref } from "./routes.ts";
+import { appHref, clientHref, docHref, eventHref, eventIdOnPage, isUuid, recordIdParam, vendorHref } from "./routes.ts";
 
 const ID = "0f5a3a8e-2b8e-4c39-9a52-8f0d6c1f7e11";
 
@@ -11,6 +11,8 @@ test("detail links use the static view page with the id in the query", () => {
   assert.equal(eventHref(ID), `/events/view?id=${ID}`);
   assert.equal(clientHref(ID), `/clients/view?id=${ID}`);
   assert.equal(vendorHref(ID), `/vendors/view?id=${ID}`);
+  assert.equal(docHref("quotation", ID), `/quotations/view?id=${ID}`);
+  assert.equal(docHref("work_order", ID), `/work-orders/view?id=${ID}`);
 });
 
 test("detail links encode the id", () => {
