@@ -5,11 +5,11 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { fmt } from "@/i18n/dict";
-import { useLookups } from "@/lib/queries";
 import { eventHref } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { EVENT_STATUSES, EVENT_TYPES, type EventDetail, type EventStatus, type EventType } from "@/lib/types";
 import { Button, Dialog, Field, Input, MoneyInput, Select, Textarea, useToast } from "@/components/ui";
+import { PartyPicker } from "./Pickers";
 
 export function EventFormDialog({
   open,
@@ -23,7 +23,6 @@ export function EventFormDialog({
   preset?: { client_id?: string; status?: EventStatus };
 }) {
   const { t } = useSession();
-  const L = useLookups();
   const qc = useQueryClient();
   const toast = useToast();
   const router = useRouter();
@@ -32,7 +31,6 @@ export function EventFormDialog({
   const [type, setType] = useState<EventType>(e?.event_type ?? "wedding");
   const [status, setStatus] = useState<EventStatus>(e?.status ?? preset?.status ?? "confirmed");
   const [clientId, setClientId] = useState(e?.client_id ?? preset?.client_id ?? "");
-  const [newClient, setNewClient] = useState("");
   const [start, setStart] = useState(e?.start_date ?? "");
   const [end, setEnd] = useState(e?.end_date ?? "");
   const [venue, setVenue] = useState(e?.venue ?? "");
@@ -47,11 +45,7 @@ export function EventFormDialog({
   const save = useMutation({
     mutationFn: async () => {
       if (name.trim().length < 2) throw new Error(t("eventForm.nameRequired"));
-      let cid = clientId || null;
-      if (clientId === "__new") {
-        if (!newClient.trim()) throw new Error(t("eventForm.newClientRequired"));
-        cid = (await api.createClient({ name: newClient.trim() })).id;
-      }
+      const cid = clientId || null;
       const body = {
         name: name.trim(),
         event_type: type,
@@ -114,16 +108,7 @@ export function EventFormDialog({
           </Field>
         </div>
         <Field label={t("common.client")}>
-          <Select value={clientId} onChange={(e) => setClientId(e.target.value)}>
-            <option value="">{t("events.noClientYet")}</option>
-            <option value="__new">{t("eventForm.newClient")}</option>
-            {L.clients.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </Select>
-          {clientId === "__new" && (
-            <Input className="mt-2" placeholder={t("eventForm.clientName")} value={newClient} onChange={(e) => setNewClient(e.target.value)} />
-          )}
+          <PartyPicker kind="client" value={clientId} onChange={setClientId} noneLabel={t("events.noClientYet")} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("event.contractValue")} hint={t("eventForm.contractHint")}>

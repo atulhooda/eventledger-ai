@@ -7,12 +7,12 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 import { fmt, relDaysT, tEnum } from "@/i18n/dict";
 import { cn, formatCompact, formatDate, formatINR, pct, todayISO } from "@/lib/format";
-import { useLookups } from "@/lib/queries";
 import { eventHref } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { useEntry } from "@/components/forms/EntryProvider";
 import { Donut, Legend, MonthlyBars } from "@/components/charts";
-import { Badge, Card, EmptyState, ErrorState, Input, Label, Money, PageHeader, Pills, ProgressBar, Select, Skeleton, Stat } from "@/components/ui";
+import { Badge, Card, EmptyState, ErrorState, Input, Label, Money, PageHeader, Pills, ProgressBar, Skeleton, Stat } from "@/components/ui";
+import { EventPicker } from "@/components/forms/Pickers";
 import { TxnRow } from "@/components/transactions/TxnRow";
 
 type Period = "today" | "week" | "month" | "fy" | "custom";
@@ -20,7 +20,6 @@ type Period = "today" | "week" | "month" | "fy" | "custom";
 export default function DashboardPage() {
   const { t, orgId } = useSession();
   const entry = useEntry();
-  const L = useLookups();
   const [period, setPeriod] = useState<Period>("month");
   const [from, setFrom] = useState(todayISO().slice(0, 8) + "01");
   const [to, setTo] = useState(todayISO());
@@ -79,12 +78,15 @@ export default function DashboardPage() {
             <Input type="date" className="h-9 w-40" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
           </div>
         )}
-        <Select className="h-9 w-56" value={eventId} onChange={(e) => setEventId(e.target.value)} aria-label={t("dash.filterByEvent")}>
-          <option value="">{t("common.allEvents")}</option>
-          {L.events.map((e) => (
-            <option key={e.id} value={e.id}>{e.name}</option>
-          ))}
-        </Select>
+        <EventPicker
+          compact
+          includeCancelled
+          className="w-60"
+          value={eventId}
+          onChange={setEventId}
+          noneLabel={t("common.allEvents")}
+          aria-label={t("dash.filterByEvent")}
+        />
       </div>
 
       {q.isError && <ErrorState error={q.error} onRetry={() => q.refetch()} />}

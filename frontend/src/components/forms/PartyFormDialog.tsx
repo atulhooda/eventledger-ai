@@ -32,12 +32,15 @@ export function PartyFormDialog({
   onOpenChange,
   kind,
   editing,
+  initialName,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   kind: Kind;
   editing?: Client | Vendor | null;
+  /** Pre-fills the name of a new party (e.g. what was typed in a picker). */
+  initialName?: string;
   onSaved?: (p: Client | Vendor) => void;
 }) {
   const { t } = useSession();
@@ -45,7 +48,10 @@ export function PartyFormDialog({
   const toast = useToast();
   const init = (editing ?? {}) as Record<string, unknown>;
   const [v, setV] = useState<Record<string, string>>(() =>
-    Object.fromEntries((kind === "client" ? CLIENT_FIELDS : VENDOR_FIELDS).map((f) => [f, (init[f] as string) ?? ""])),
+    Object.fromEntries((kind === "client" ? CLIENT_FIELDS : VENDOR_FIELDS).map((f) => [
+      f,
+      (init[f] as string) ?? (f === "name" && !editing ? (initialName ?? "") : ""),
+    ])),
   );
   const [category, setCategory] = useState<VendorCategory>((init.service_category as VendorCategory) ?? "other");
   const [rating, setRating] = useState(init.rating ? String(init.rating) : "");

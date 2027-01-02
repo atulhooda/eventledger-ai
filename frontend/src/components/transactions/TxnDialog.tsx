@@ -10,6 +10,7 @@ import { useInvalidateFinancials, useLookups } from "@/lib/queries";
 import { useSession } from "@/lib/session";
 import { PAYMENT_METHODS, type PaymentMethod, type Txn, type TxnInput, type TxnKind } from "@/lib/types";
 import { Badge, Button, Dialog, Field, Input, MoneyInput, Pills, Segmented, Select, Textarea, useToast } from "@/components/ui";
+import { EventPicker, PartyPicker } from "@/components/forms/Pickers";
 
 export type TxnPreset = Partial<Pick<TxnInput, "event_id" | "client_id" | "vendor_id" | "amount_paise" | "category_id">>;
 
@@ -330,37 +331,22 @@ export function TxnDialog({
             required={isPayment || k.startsWith("refund") || (isBill && f.settle !== "full")}
             hint={isBill && f.settle === "full" ? tr("txn.optionalPaidFull") : undefined}
           >
-            <Select
+            <PartyPicker
+              key={usesClient ? "client" : "vendor"}
+              kind={usesClient ? "client" : "vendor"}
               value={usesClient ? f.client_id : f.vendor_id}
-              onChange={(e) => {
+              onChange={(id) => {
                 setManualAlloc(null);
-                if (usesClient) set("client_id", e.target.value);
-                else set("vendor_id", e.target.value);
+                if (usesClient) set("client_id", id);
+                else set("vendor_id", id);
               }}
-            >
-              <option value="">{usesClient ? tr("txn.chooseClient") : tr("txn.chooseVendor")}</option>
-              {(usesClient ? L.clients : L.vendors).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
+            />
           </Field>
         )}
 
         {k !== "transfer" && k !== "opening_balance" && (
           <Field label={tr("common.event")} hint={tr("txn.eventHint")}>
-            <Select value={f.event_id} onChange={(e) => set("event_id", e.target.value)}>
-              <option value="">{tr("txn.noEvent")}</option>
-              {L.events
-                .filter((e) => e.status !== "cancelled")
-                .map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.name}
-                    {e.start_date ? ` · ${formatDate(e.start_date)}` : ""}
-                  </option>
-                ))}
-            </Select>
+            <EventPicker value={f.event_id} onChange={(id) => set("event_id", id)} noneLabel={tr("txn.noEvent")} />
           </Field>
         )}
 

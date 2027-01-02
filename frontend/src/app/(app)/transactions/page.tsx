@@ -14,6 +14,7 @@ import { useCan, useSession } from "@/lib/session";
 import type { Txn, TxnKind } from "@/lib/types";
 import { useEntry } from "@/components/forms/EntryProvider";
 import { Button, Card, Dialog, EmptyState, ErrorState, Input, PageHeader, Pills, Select, Skeleton, useToast } from "@/components/ui";
+import { EventPicker } from "@/components/forms/Pickers";
 import { KIND_LABEL, TxnRow } from "@/components/transactions/TxnRow";
 import { TxnDetail } from "@/components/transactions/TxnDetail";
 import { ReceiptScanDialog } from "@/components/assistant/ReceiptScan";
@@ -191,12 +192,15 @@ function TransactionsInner() {
         />
       </div>
       <div className="mb-6 flex flex-wrap items-center gap-3">
-        <Select className="h-9 w-52" value={eventId} onChange={(e) => setEventId(e.target.value)} aria-label={t("common.event")}>
-          <option value="">{t("common.allEvents")}</option>
-          {L.events.map((e) => (
-            <option key={e.id} value={e.id}>{e.name}</option>
-          ))}
-        </Select>
+        <EventPicker
+          compact
+          includeCancelled
+          className="w-60"
+          value={eventId}
+          onChange={setEventId}
+          noneLabel={t("common.allEvents")}
+          aria-label={t("common.event")}
+        />
         <Select className="h-9 w-48" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} aria-label={t("common.category")}>
           <option value="">{t("txns.allCategories")}</option>
           {L.categories.map((c) => (

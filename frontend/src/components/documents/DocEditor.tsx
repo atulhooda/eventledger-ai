@@ -10,6 +10,7 @@ import { useLookups } from "@/lib/queries";
 import { useSession } from "@/lib/session";
 import type { ClientDoc, DocInput, DocKind, DocLineInput } from "@/lib/types";
 import { Button, Card, Field, Input, Label, MoneyInput, Select, Textarea, useToast } from "@/components/ui";
+import { EventPicker, PartyPicker } from "@/components/forms/Pickers";
 
 const GST_RATES = [0, 500, 1200, 1800, 2800];
 
@@ -215,24 +216,10 @@ export function DocEditor({
     <div className="space-y-6">
       <Card className="grid gap-4 p-6 sm:grid-cols-2 xl:grid-cols-4">
         <Field label={t("doc.event")} className="xl:col-span-2">
-          <Select value={eventId} onChange={(e) => pickEvent(e.target.value)}>
-            <option value="">{t("doc.none")}</option>
-            {lk.events.map((ev) => (
-              <option key={ev.id} value={ev.id}>
-                {ev.name}
-              </option>
-            ))}
-          </Select>
+          <EventPicker value={eventId} onChange={pickEvent} noneLabel={t("doc.none")} includeCancelled />
         </Field>
         <Field label={t("doc.client")} className="xl:col-span-2">
-          <Select value={clientId} onChange={(e) => setClientId(e.target.value)}>
-            <option value="">{t("doc.none")}</option>
-            {lk.clients.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </Select>
+          <PartyPicker kind="client" value={clientId} onChange={setClientId} noneLabel={t("doc.none")} />
         </Field>
         <Field label={t("doc.date")}>
           <Input type="date" value={docDate} onChange={(e) => setDocDate(e.target.value)} />
