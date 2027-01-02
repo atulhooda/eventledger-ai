@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Repeat } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Repeat, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { fmt, type T } from "@/i18n/dict";
 import { cn, formatDate, formatINR } from "@/lib/format";
@@ -43,7 +43,8 @@ export function txnTitle(t: Txn, tr?: T): string {
   return kindLabel(tr, t.kind);
 }
 
-export function TxnRow({ t, href }: { t: Txn; href?: string }) {
+/** `onDelete`, when given, adds a delete button to a draft row (confirmed entries are never deleted). */
+export function TxnRow({ t, href, onDelete }: { t: Txn; href?: string; onDelete?: (t: Txn) => void }) {
   const { t: tr } = useSession();
   const dir = direction(t.kind);
   const Icon = dir === "in" ? ArrowDownLeft : dir === "out" ? ArrowUpRight : t.kind === "transfer" ? ArrowLeftRight : Repeat;
@@ -57,11 +58,11 @@ export function TxnRow({ t, href }: { t: Txn; href?: string }) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <li>
+    <li className="flex items-center hover:bg-card-soft">
       <Link
         href={href ?? `/transactions?open=${t.id}`}
         scroll={false}
-        className={cn("flex items-center gap-4 px-6 py-3.5 hover:bg-card-soft", t.status === "reversed" && "opacity-55")}
+        className={cn("flex min-w-0 flex-1 items-center gap-4 px-6 py-3.5", t.status === "reversed" && "opacity-55")}
       >
         <span
           className={cn(
@@ -92,6 +93,17 @@ export function TxnRow({ t, href }: { t: Txn; href?: string }) {
           <div className="font-mono text-[12px] text-muted">{formatDate(t.txn_date)}</div>
         </div>
       </Link>
+      {onDelete && t.status === "draft" && (
+        <button
+          type="button"
+          onClick={() => onDelete(t)}
+          className="-ml-3 mr-3 rounded-lg p-2 text-muted hover:bg-neg-soft hover:text-neg"
+          aria-label={tr("det.deleteDraft")}
+          title={tr("det.deleteDraft")}
+        >
+          <Trash2 className="size-[18px]" />
+        </button>
+      )}
     </li>
   );
 }

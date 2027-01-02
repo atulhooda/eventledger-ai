@@ -1,19 +1,19 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { Download, ScanLine, Search } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Download, ScanLine, Search, Trash2 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { downloadCSV, rupees } from "@/lib/csv";
 import { fmt } from "@/i18n/dict";
-import { formatINR } from "@/lib/format";
-import { useLookups } from "@/lib/queries";
+import { formatDate, formatINR } from "@/lib/format";
+import { useInvalidateFinancials, useLookups } from "@/lib/queries";
 import { recordIdParam } from "@/lib/routes";
 import { useCan, useSession } from "@/lib/session";
-import type { TxnKind } from "@/lib/types";
+import type { Txn, TxnKind } from "@/lib/types";
 import { useEntry } from "@/components/forms/EntryProvider";
-import { Button, Card, EmptyState, ErrorState, Input, PageHeader, Pills, Select, Skeleton } from "@/components/ui";
+import { Button, Card, Dialog, EmptyState, ErrorState, Input, PageHeader, Pills, Select, Skeleton, useToast } from "@/components/ui";
 import { KIND_LABEL, TxnRow } from "@/components/transactions/TxnRow";
 import { TxnDetail } from "@/components/transactions/TxnDetail";
 import { ReceiptScanDialog } from "@/components/assistant/ReceiptScan";
@@ -60,6 +60,10 @@ function TransactionsInner() {
   const [limit, setLimit] = useState(PAGE);
   // ?open= comes from the address, which anyone can craft: only a record id (a UUID) is opened.
   const openId = recordIdParam(params, "open");
+  const toast = useToast();
+  const invalidate = useInvalidateFinancials();
+  /** Drafts waiting for the user to confirm their deletion. */
+  const [toDelete, setToDelete] = useState<Txn[] | null>(null);
 
   useEffect(() => {
     const id = setTimeout(() => setQ(search), 300);
@@ -102,6 +106,31 @@ function TransactionsInner() {
         x.reference,
       ]),
     );
+  }
+
+  const del = useMutation({
+    mutationFn: async (drafts: Txn[]) => {
+      let done = 0;
+      try {
+        for (const d of drafts) {
+          await api.deleteTransaction(d.id);
+          done += 1;
+        }
+      } finally {
+        if (done) await invalidate();
+      }
+      return done;
+    },
+    onSuccess: (n) => {
+      toast(n === 1 ? t("det.draftDeleted") : fmt(t("txns.draftsDeleted"), { n }));
+      setToDelete(null);
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : t("common.couldNotDelete"), "neg"),
+  });
+
+  async function deleteAllDrafts() {
+    const all = await api.transactions({ ...query, status: "draft", limit: 500 });
+    setToDelete(all.items.filter((x) => x.status === "draft"));
   }
 
   const close = () => {
@@ -192,7 +221,18 @@ function TransactionsInner() {
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between border-b border-line bg-card-soft px-6 py-3 font-mono text-[11.5px] uppercase tracking-[0.2em] text-muted">
             <span>{fmt(t("txns.entries"), { n: list.data.total })}</span>
-            <span className="num">{fmt(t("txns.total"), { amt: formatINR(list.data.sum_paise) })}</span>
+            <span className="flex items-center gap-4">
+              {tab === "draft" && can.writeTxn && list.data.total > 0 && (
+                <button
+                  type="button"
+                  className="flex items-center gap-1.5 font-sans text-[13px] font-semibold normal-case tracking-normal text-neg hover:underline"
+                  onClick={() => void deleteAllDrafts()}
+                >
+                  <Trash2 className="size-3.5" /> {t("txns.deleteAllDrafts")}
+                </button>
+              )}
+              <span className="num">{fmt(t("txns.total"), { amt: formatINR(list.data.sum_paise) })}</span>
+            </span>
           </div>
           {list.data.items.length === 0 ? (
             <div className="p-6">
@@ -205,7 +245,12 @@ function TransactionsInner() {
           ) : (
             <ul className="divide-y divide-line">
               {list.data.items.map((x) => (
-                <TxnRow key={x.id} t={x} href={`${path}?${new URLSearchParams({ ...Object.fromEntries(params), open: x.id })}`} />
+                <TxnRow
+                  key={x.id}
+                  t={x}
+                  href={`${path}?${new URLSearchParams({ ...Object.fromEntries(params), open: x.id })}`}
+                  onDelete={can.writeTxn ? (d) => setToDelete([d]) : undefined}
+                />
               ))}
             </ul>
           )}
@@ -219,6 +264,42 @@ function TransactionsInner() {
         </Card>
       )}
       <TxnDetail id={openId} onClose={close} />
+      <Dialog
+        open={toDelete != null}
+        onOpenChange={(o) => !o && !del.isPending && setToDelete(null)}
+        title={toDelete?.length === 1 ? t("det.deleteDraft") : fmt(t("txns.deleteDraftsTitle"), { n: toDelete?.length ?? 0 })}
+        description={t("txns.deleteDraftsSub")}
+        footer={
+          <>
+            <Button variant="ghost" disabled={del.isPending} onClick={() => setToDelete(null)}>
+              {t("action.cancel")}
+            </Button>
+            <Button
+              variant="danger"
+              loading={del.isPending}
+              disabled={!toDelete?.length}
+              onClick={() => toDelete && del.mutate(toDelete)}
+            >
+              <Trash2 className="size-4" /> {t("action.delete")}
+            </Button>
+          </>
+        }
+      >
+        {toDelete && toDelete.length > 0 ? (
+          <ul className="max-h-72 divide-y divide-line overflow-y-auto rounded-xl border border-line text-[14px]">
+            {toDelete.map((d) => (
+              <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <span className="min-w-0 truncate">
+                  {d.description || d.category_name || d.kind} <span className="text-muted">· {formatDate(d.txn_date)}</span>
+                </span>
+                <span className="num font-semibold">{formatINR(d.amount_paise)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[14px] text-muted">{t("txns.noMatch")}</p>
+        )}
+      </Dialog>
     </div>
   );
 }
