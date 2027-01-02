@@ -24,11 +24,9 @@ backend/tests
 **/var
 
 # Not used by the image
-vercel.json
 **/railway.json
 
 # Logs, coverage and editor state
 **/*.log
 **/coverage
-**/.vercel
 **/.claude

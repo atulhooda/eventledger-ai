@@ -73,7 +73,7 @@ One Docker image (the root `Dockerfile`) serves the API and the web app from the
 
 ### Railway service settings
 
-Railway reads **no `railway.json`** for this service: config-as-code is deprecated, new services cannot use it, and existing files stop being read on **1 January 2027**. Every setting lives in the service's dashboard. (`backend/railway.json`, `backend/Procfile`, `frontend/railway.json` and `vercel.json` belong to the old two-service setup and will be removed in a cleanup PR.)
+Railway reads **no `railway.json`** for this service: config-as-code is deprecated, new services cannot use it, and existing files stop being read on **1 January 2027**. Every setting lives in the service's dashboard. (`backend/railway.json`, `backend/Procfile` and `frontend/railway.json` belong to the old two-service setup and will be removed in a cleanup PR.)
 
 | Setting | Value |
 |---|---|
@@ -127,7 +127,6 @@ The service sits behind a **proxied** Cloudflare hostname (`app.example.com` bel
 
 - **125 s:** Cloudflare returns error 524 when the origin sends no response within 125 s (only Enterprise can change this). AI turns are answered in one response. A normal turn takes seconds, but when Gemini or Sarvam are timing out, retries allow about 92 s per upstream call and a turn makes several, so a bad turn can pass 125 s. The server still finishes it; the user sees an error.
 - **Login lockout** (`AUTH_MODE=password`): 10 wrong logins from one client IP (see *Client IP* above) lock that IP out for 15 minutes: everyone who shares that public IPv4 address (a whole office or home network behind one router) or that IPv6 /64. Forged `X-Forwarded-For` or `CF-Connecting-IP` headers do not change the IP it counts. One gap remains while the Railway-provided `*.up.railway.app` address is reachable: a Cloudflare Worker on someone else's account calls it from a Cloudflare address and may set `CF-Connecting-IP` to anything. Once the custom domain works, remove that address (service → Settings → Networking); run the lockout check below against it first. For defence in depth you can also add a Cloudflare WAF **rate limiting rule**: URI path equals `/api/v1/auth/login`, counted per IP (e.g. 5 requests per 10 s), action Block. It only covers requests that come through Cloudflare.
-- **Vercel playground:** requests that reach the API through the Vercel playground's rewrite (`vercel.json`) all arrive from Vercel's addresses, so they share one lockout key and one per-IP ceiling: one person's 10 wrong logins there lock out everyone else using it for 15 minutes. Do not use the playground for real sign-ins; real users use the Railway/Cloudflare address. Removing the `*.up.railway.app` address also breaks the playground, since its rewrite targets that address.
 - **Uploads:** Cloudflare Free and Pro accept requests up to 100 MB, above the app's 15 MB receipt limit.
 
 **Check after the switch:** `curl -sI https://app.example.com/` gives 200 with `server: cloudflare` and `strict-transport-security`; `/health` gives 200; `/docs` gives 404; `http://` gives a 301 to `https://`; a `/_next/static/...js` URL fetched twice shows `cf-cache-status: HIT`.

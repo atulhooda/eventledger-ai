@@ -167,8 +167,8 @@ def test_bad_cloudflare_ranges_fail_at_startup() -> None:
     assert Settings(_env_file=None).client_ip_source == "auto"
 
 
-def test_vercel_style_headers_are_not_believed(use: Callable[..., Settings]) -> None:
-    # Requests through Vercel's rewrite are keyed on Vercel's address (Railway's X-Real-IP): a
+def test_proxy_style_headers_are_not_believed(use: Callable[..., Settings]) -> None:
+    # Requests relayed by another proxy are keyed on that proxy's address (Railway's X-Real-IP): a
     # caller sending X-Origin-Secret and its own X-Forwarded-For gets no fresh key.
     use(client_ip_source="railway")
     for i in range(5):
